@@ -1,0 +1,83 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  vet:
+    runs-on: default
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run go vet
+        run: go vet ./...
+
+  lint:
+    runs-on: default
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install Task
+        uses: go-task/setup-task@v2
+
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          install-only: true
+
+      - name: Run linter
+        run: task lint
+
+  test:
+    runs-on: default
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install Task
+        uses: go-task/setup-task@v2
+
+      - name: Run tests
+        run: task test
+
+  test-goreleaser:
+    runs-on: default
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install GoReleaser
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          install-only: true
+
+      - name: Install Task
+        uses: go-task/setup-task@v2
+
+      - name: GoReleaser check
+        run: task release-check
+
+      - name: GoReleaser snapshot
+        run: task release-snapshot
