@@ -2,11 +2,17 @@ name: test
 
 on:
   push:
+    paths-ignore:
+      - "**/README.md"
+    branches:
+      - main
   pull_request:
+    branches:
+      - main
 
 jobs:
   vet:
-    runs-on: default
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -19,7 +25,7 @@ jobs:
         run: go vet ./...
 
   lint:
-    runs-on: default
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -40,7 +46,7 @@ jobs:
         run: task lint
 
   test:
-    runs-on: default
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -56,7 +62,7 @@ jobs:
         run: task test
 
   test-goreleaser:
-    runs-on: default
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
