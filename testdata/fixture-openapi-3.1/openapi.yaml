@@ -1,0 +1,174 @@
+openapi: "3.1.0"
+info:
+  title: Restaurant API
+  version: "2.0.0"
+  description: A sample OpenAPI 3.1 specification for testing
+paths:
+  /restaurants/{restaurantId}/menu/{categoryId}:
+    parameters:
+      - name: restaurantId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: categoryId
+        in: path
+        required: false
+        schema:
+          type: string
+    get:
+      operationId: getRestaurantsCategoryMenu
+      summary: Get menu by category
+      tags:
+        - restaurants
+      responses:
+        "200":
+          description: Menu items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MenuItem"
+    post:
+      operationId: createRestaurantsCategoryMenuItems
+      summary: Add menu items to category
+      tags:
+        - restaurants
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/CreateMenuItem"
+      responses:
+        "201":
+          description: Items added
+  /restaurants:
+    get:
+      operationId: listRestaurants
+      summary: List all restaurants
+      tags:
+        - restaurants
+      parameters:
+        - name: cuisine
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: rating
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 5
+        - name: X-Filter-Active
+          in: header
+          required: false
+          schema:
+            type: boolean
+    post:
+      operationId: createRestaurant
+      summary: Create a new restaurant
+      tags:
+        - restaurants
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRestaurant"
+      responses:
+        "201":
+          description: Restaurant created
+  /restaurants/{restaurantId}:
+    parameters:
+      - name: restaurantId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      operationId: getRestaurant
+      summary: Get restaurant details
+      tags:
+        - restaurants
+      responses:
+        "200":
+          description: Restaurant details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Restaurant"
+  /orders/{orderId}/status:
+    parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getOrderStatus
+      summary: Get order status
+      tags:
+        - orders
+      responses:
+        "200":
+          description: Order status
+
+components:
+  schemas:
+    Restaurant:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        cuisine:
+          type: string
+        rating:
+          type: integer
+    MenuItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        price:
+          type: number
+          format: double
+    CreateRestaurant:
+      type: object
+      required:
+        - name
+        - cuisine
+      properties:
+        name:
+          type: string
+        cuisine:
+          type: string
+        rating:
+          type: integer
+          minimum: 0
+          maximum: 5
+    CreateMenuItem:
+      type: object
+      required:
+        - name
+        - price
+      properties:
+        name:
+          type: string
+        price:
+          type: number
+          format: double

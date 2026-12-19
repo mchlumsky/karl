@@ -1,0 +1,41 @@
+openapi: "3.0.3"
+info:
+  title: Unsupported Body Fixtures
+  version: "1.0"
+paths:
+  /documents:
+    post:
+      operationId: uploadDocument
+      summary: Upload a document (XML request body is unsupported)
+      tags:
+        - documents
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema:
+              type: string
+      responses:
+        "201":
+          description: Document uploaded
+  /documents/{documentId}:
+    put:
+      operationId: replaceDocument
+      summary: Replace a document (XML request body is unsupported)
+      tags:
+        - documents
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema:
+              type: string
+      responses:
+        "200":
+          description: Document replaced

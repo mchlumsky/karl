@@ -1,0 +1,154 @@
+openapi: "3.2.0"
+info:
+  title: Weather API
+  version: "3.2.0"
+  description: A sample OpenAPI 3.2 specification for testing
+paths:
+  /weather/{cityId}:
+    parameters:
+      - name: cityId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uri
+      - name: X-Warn-Threshold
+        in: header
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      operationId: getWeatherByCityID
+      summary: Get current weather
+      description: Returns the current weather conditions for a city
+      tags:
+        - weather
+      responses:
+        "200":
+          description: Current weather data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Weather"
+    put:
+      operationId: updateWeatherByCityID
+      summary: Update weather alert threshold
+      tags:
+        - weather
+      parameters:
+        - name: X-Notify
+          in: header
+          required: false
+          schema:
+            type: boolean
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Weather"
+      responses:
+        "200":
+          description: Alert updated
+  /weather/cities:
+    get:
+      operationId: listWeatherCities
+      summary: List supported cities
+      tags:
+        - weather
+      parameters:
+        - name: region
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, xml]
+    post:
+      operationId: createWeatherCity
+      summary: Add a monitored city
+      tags:
+        - weather
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCity"
+      responses:
+        "201":
+          description: City added
+  /weather/{cityId}/history/{startDate}/{endDate}:
+    parameters:
+      - name: cityId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: startDate
+        in: path
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: endDate
+        in: path
+        required: true
+        schema:
+          type: string
+          format: date
+    get:
+      operationId: getWeatherHistory
+      summary: Get weather history
+      tags:
+        - weather
+      responses:
+        "200":
+          description: Historical weather data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HistoricalWeather"
+
+components:
+  schemas:
+    Weather:
+      type: object
+      properties:
+        cityId:
+          type: string
+        temperature:
+          type: number
+          format: double
+        humidity:
+          type: integer
+        condition:
+          type: string
+    CreateCity:
+      type: object
+      required:
+        - name
+        - region
+      properties:
+        name:
+          type: string
+        region:
+          type: string
+    HistoricalWeather:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        temperature:
+          type: number
+          format: double
+        humidity:
+          type: integer

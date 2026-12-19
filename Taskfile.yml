@@ -1,0 +1,72 @@
+version: '3'
+
+tasks:
+  build:
+    desc: Build the karl binary
+    cmds:
+      - go build -o karl .
+
+  fmt:
+    desc: Format Go code
+    cmds:
+      - go fmt ./...
+
+  fix:
+    desc: Apply go fix to fix outdated code
+    cmds:
+      - go fix ./...
+
+  lint:
+    desc: Run golangci-lint
+    cmds:
+      - golangci-lint run ./...
+
+  test:
+    desc: Run Go tests
+    cmds:
+      - go test ./...
+
+  check:
+    desc: Run formatting check, vet, lint, and tests
+    cmds:
+      - |
+        unformatted=$(gofmt -l .)
+        if [ -n "$unformatted" ]; then
+          echo "error: unformatted files:" >&2
+          echo "$unformatted" >&2
+          exit 1
+        fi
+      - go vet ./...
+      - task: lint
+      - task: test
+
+  cover:
+    desc: Run tests with coverage report
+    cmds:
+      - go test -coverprofile=coverage.out ./...
+      - go tool cover -func=coverage.out | tail -n 1
+
+  run:
+    desc: Run karl (task run -- <args>)
+    cmds:
+      - go run . {{.CLI_ARGS}}
+
+  release-check:
+    desc: Validate the .goreleaser.yaml configuration
+    cmds:
+      - goreleaser check
+
+  release:
+    desc: "Create a release from the current tag (tag first: git tag vX.Y.Z && git push --tags)"
+    cmds:
+      - goreleaser release --clean
+
+  release-snapshot:
+    desc: Build a local snapshot release without publishing
+    cmds:
+      - goreleaser release --snapshot --clean
+
+  clean:
+    desc: Remove build, coverage, and release artifacts
+    cmds:
+      - rm -rf karl coverage.out dist

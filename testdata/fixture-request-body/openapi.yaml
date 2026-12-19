@@ -1,0 +1,65 @@
+openapi: "3.0.3"
+info:
+  title: Request Body Fixtures
+  version: "1.0"
+paths:
+  /items:
+    post:
+      operationId: createItem
+      summary: Create an item
+      tags:
+        - items
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Item"
+            example:
+              name: spec-example
+              quantity: 7
+              tags:
+                - primary
+            examples:
+              first:
+                value:
+                  name: examples-map-entry
+                  quantity: 1
+                  tags: []
+              second:
+                value:
+                  name: second-entry
+                  quantity: 2
+                  tags: []
+      responses:
+        "201":
+          description: Item created
+  /ping:
+    post:
+      operationId: ping
+      summary: Ping the service (no request body)
+      tags:
+        - ping
+      responses:
+        "204":
+          description: Pong
+components:
+  schemas:
+    Item:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        quantity:
+          type: integer
+          format: int32
+        tags:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [draft, active, retired]
+          default: draft

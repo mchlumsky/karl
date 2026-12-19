@@ -1,0 +1,177 @@
+openapi: "3.0.3"
+info:
+  title: Bookstore API
+  version: "1.0.0"
+  description: A sample OpenAPI 3.0 specification for testing
+paths:
+  /books/{bookId}:
+    parameters:
+      - name: bookId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: X-Api-Key
+        in: header
+        required: false
+        schema:
+          type: string
+    get:
+      operationId: getBooksByBookID
+      summary: Get a book by ID
+      description: Returns detailed information about a specific book
+      tags:
+        - books
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Book"
+        "404":
+          description: Book not found
+    patch:
+      operationId: patchBooksByBookID
+      summary: Partially update a book
+      tags:
+        - books
+      parameters:
+        - name: X-Request-Id
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Book updated
+  /books:
+    get:
+      operationId: listBooks
+      summary: List all books
+      tags:
+        - books
+      parameters:
+        - name: author
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: genre
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [fiction, non-fiction, sci-fi, fantasy]
+        - name: minPrice
+          in: query
+          required: false
+          schema:
+            type: number
+            format: double
+            minimum: 0
+        - name: maxPrice
+          in: query
+          required: false
+          schema:
+            type: number
+            format: double
+            maximum: 1000
+        - name: session
+          in: cookie
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A list of books
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Book"
+    post:
+      operationId: createBook
+      summary: Create a new book
+      tags:
+        - books
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBookRequest"
+      responses:
+        "201":
+          description: Book created
+  /authors/{authorId}/books/{genre}:
+    parameters:
+      - name: authorId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: genre
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getAuthorsGenreBooks
+      summary: Get books by author and genre
+      tags:
+        - authors
+      responses:
+        "200":
+          description: List of books filtered by author and genre
+  /reviews/{reviewId}:
+    parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      operationId: deleteReview
+      summary: Delete a review
+      tags:
+        - reviews
+      responses:
+        "204":
+          description: Review deleted
+
+components:
+  schemas:
+    Book:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        author:
+          type: string
+        genre:
+          type: string
+        price:
+          type: number
+          format: double
+    CreateBookRequest:
+      type: object
+      required:
+        - title
+        - author
+      properties:
+        title:
+          type: string
+        author:
+          type: string
+        genre:
+          type: string
+        price:
+          type: number
+          format: double

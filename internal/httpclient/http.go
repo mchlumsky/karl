@@ -1,0 +1,244 @@
+package httpclient
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"karl/internal/config"
+	"karl/internal/logging"
+	"karl/internal/spec"
+)
+
+// BaseURLEnvVar overrides the base URL derived from the spec.
+const BaseURLEnvVar = "KARL_BASE_URL"
+
+// httpClient performs all API requests. It is a var so tests can replace it.
+var httpClient = &http.Client{Timeout: config.DefaultHTTPTimeout}
+
+// SetTimeout sets the timeout applied to HTTP client operations. It is called
+// from main with the httpTimeout from the configuration file (see
+// karl/internal/config).
+func SetTimeout(d time.Duration) {
+	httpClient.Timeout = d
+}
+
+// SupportsExecution reports whether karl issues a real HTTP request for the
+// given method. The standard OpenAPI/Swagger methods GET, HEAD, DELETE,
+// OPTIONS, and TRACE are executed without a body; POST is executed with a body
+// composed in $EDITOR (see body.EditRequestBody); PUT and PATCH first fetch the
+// current representation of the resource with a GET request, open it in $EDITOR,
+// and send the edited body (see body.EditRawBody).
+func SupportsExecution(method string) bool {
+	switch strings.ToUpper(method) {
+	case http.MethodGet, http.MethodHead, http.MethodDelete, http.MethodOptions, http.MethodTrace, http.MethodPost, http.MethodPut, http.MethodPatch:
+		return true
+	default:
+		return false
+	}
+}
+
+// ResolveBaseURL determines the base URL for API requests. The precedence is:
+// the KARL_BASE_URL environment variable, then the baseURL declared for the
+// API in the configuration file (cfgBaseURL; "" when the API declares none),
+// then the base URL derived from the spec (servers for OpenAPI 3.x,
+// host/basePath/schemes for Swagger 2.0).
+func ResolveBaseURL(doc spec.SpecDoc, cfgBaseURL string) (string, error) {
+	if v := strings.TrimSpace(os.Getenv(BaseURLEnvVar)); v != "" {
+		return normalizeBaseURL(v)
+	}
+	if v := strings.TrimSpace(cfgBaseURL); v != "" {
+		return normalizeBaseURL(v)
+	}
+	if v := strings.TrimSpace(doc.BaseURL()); v != "" {
+		return normalizeBaseURL(v)
+	}
+	return "", fmt.Errorf("no base URL available: set %s, declare a baseURL for the API in the configuration, or declare a server in the spec", BaseURLEnvVar)
+}
+
+// normalizeBaseURL ensures the URL has a scheme and no trailing slash.
+func normalizeBaseURL(raw string) (string, error) {
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid base URL %q: %w", raw, err)
+	}
+	if u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("invalid base URL %q: missing scheme or host", raw)
+	}
+	return strings.TrimSuffix(raw, "/"), nil
+}
+
+// JoinURL combines a base URL with an API path, ensuring exactly one slash
+// between them.
+func JoinURL(base, path string) string {
+	return strings.TrimSuffix(base, "/") + "/" + strings.TrimPrefix(path, "/")
+}
+
+// maskedValue replaces the value of a sensitive header in karl's diagnostic
+// output. See the sensitive flag on inject rules (karl/internal/config).
+const maskedValue = "***"
+
+// PerformRequest executes an HTTP request and prints the response. The body,
+// when non-empty, is sent as-is with the given Content-Type. The sensitive map
+// names the headers whose values must be masked in the diagnostic output. It
+// returns an error for transport failures and for non-2xx/3xx responses so the
+// CLI exits non-zero on failure.
+func PerformRequest(method, requestURL string, headers, query, cookies map[string]string, sensitive map[string]bool, body []byte, contentType string) error {
+	var bodyReader io.Reader
+	if len(body) > 0 {
+		bodyReader = bytes.NewReader(body)
+	}
+
+	req, err := http.NewRequest(method, requestURL, bodyReader)
+	if err != nil {
+		return fmt.Errorf("invalid request URL %q: %w", requestURL, err)
+	}
+
+	// Set the body's Content-Type before applying header flags so that an
+	// explicit --h-content-type flag (if the spec declares one) takes
+	// precedence.
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+
+	if len(query) > 0 {
+		q := req.URL.Query()
+		for name, value := range query {
+			q.Set(name, value)
+		}
+		req.URL.RawQuery = q.Encode()
+	}
+
+	if len(cookies) > 0 {
+		for name, value := range cookies {
+			req.AddCookie(&http.Cookie{Name: name, Value: value})
+		}
+	}
+
+	logRequest(req, body, sensitive)
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("request failed: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	logResponse(resp, respBody, sensitive)
+
+	if resp.StatusCode >= http.StatusBadRequest {
+		return fmt.Errorf("server responded with %s", resp.Status)
+	}
+	return nil
+}
+
+// FetchResource performs a GET request to retrieve the current representation
+// of a resource. The headers and cookies maps carry the request's header flags
+// and cookie flags so that authentication and tracking headers are honored; the
+// sensitive map names the headers whose values must be masked in the diagnostic
+// output. It returns the response body and its Content-Type, and an error for
+// transport failures and non-2xx/3xx responses.
+func FetchResource(requestURL string, headers, cookies map[string]string, sensitive map[string]bool) ([]byte, string, error) {
+	req, err := http.NewRequest(http.MethodGet, requestURL, nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid request URL %q: %w", requestURL, err)
+	}
+
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	for name, value := range cookies {
+		req.AddCookie(&http.Cookie{Name: name, Value: value})
+	}
+
+	logRequest(req, nil, sensitive)
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("request failed: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to read response body: %w", err)
+	}
+	logResponse(resp, body, sensitive)
+	if resp.StatusCode >= http.StatusBadRequest {
+		return nil, "", fmt.Errorf("server responded with %s", resp.Status)
+	}
+	return body, resp.Header.Get("Content-Type"), nil
+}
+
+// logRequest writes the outgoing request to the log at debug level: the
+// request line, all headers, cookies, and the body. Headers named in the
+// sensitive map have their values masked.
+func logRequest(req *http.Request, body []byte, sensitive map[string]bool) {
+	if !logging.Enabled(logging.LevelDebug) {
+		return
+	}
+	logging.Debugf("--> %s %s\n", req.Method, req.URL)
+	logHeaders("-->", req.Header, sensitive)
+	for _, c := range req.Cookies() {
+		logging.Debugf("--> Cookie: %s=%s\n", c.Name, c.Value)
+	}
+	if len(body) > 0 {
+		logging.Debugf("--> Body: %s\n", body)
+	}
+}
+
+// logResponse writes the response status line at info level (plus a body
+// summary); at debug level it also logs the response headers and the full
+// body. Headers named in the sensitive map have their values masked.
+func logResponse(resp *http.Response, body []byte, sensitive map[string]bool) {
+	if logging.Enabled(logging.LevelDebug) {
+		logging.Debugf("<-- %s\n", resp.Status)
+		logHeaders("<--", resp.Header, sensitive)
+		if len(body) > 0 {
+			logging.Debugf("<-- Body: %s\n", body)
+		}
+		return
+	}
+	if logging.Enabled(logging.LevelInfo) {
+		logging.Infof("Status: %s\n", resp.Status)
+		if len(body) > 0 {
+			logging.Infof("Body: %d bytes\n", len(body))
+		}
+	}
+}
+
+// logHeaders logs every header value under the given arrow prefix, sorted by
+// header name so the output is deterministic. Headers named in the sensitive
+// map have their values masked.
+func logHeaders(arrow string, header http.Header, sensitive map[string]bool) {
+	names := make([]string, 0, len(header))
+	for name := range header {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		for _, value := range header[name] {
+			if sensitive[name] {
+				value = maskedValue
+			}
+			logging.Debugf("%s %s: %s\n", arrow, name, value)
+		}
+	}
+}

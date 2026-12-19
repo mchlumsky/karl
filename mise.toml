@@ -1,0 +1,4 @@
+[tools]
+golangci-lint = "2.16.0"
+goreleaser = "2.20.6"
+task = "latest"

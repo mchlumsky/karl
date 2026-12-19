@@ -1,0 +1,32 @@
+openapi: "3.0.3"
+info:
+  title: Head Fixture API
+  version: "1.0.0"
+  description: A fixture exercising HEAD operations, which karl executes as real requests
+paths:
+  /files/{fileName}:
+    parameters:
+      - name: fileName
+        in: path
+        required: true
+        schema:
+          type: string
+    head:
+      operationId: headFile
+      summary: Check whether a file exists
+      tags:
+        - files
+      responses:
+        "200":
+          description: File exists
+        "404":
+          description: File not found
+  /health:
+    head:
+      operationId: headHealth
+      summary: Health check
+      tags:
+        - health
+      responses:
+        "200":
+          description: Service is healthy

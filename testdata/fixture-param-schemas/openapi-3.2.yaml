@@ -1,0 +1,153 @@
+openapi: "3.2.0"
+info:
+  title: Parameter Schema Fixture API (3.2)
+  version: "1.0.0"
+  description: >
+    OpenAPI 3.2 fixture mirroring the 3.0.3 parameter schema matrix, plus
+    3.2-style webhooks and cookie parameters.
+webhooks:
+  newWidget:
+    post:
+      operationId: webhookNewWidget
+      summary: Webhook for new widgets
+      parameters:
+        - name: X-Signature
+          in: header
+          schema:
+            type: string
+            pattern: "^sha256=[a-f0-9]+$"
+      responses:
+        "200":
+          description: Ack
+paths:
+  /widgets/{widgetId}:
+    parameters:
+      - name: widgetId
+        in: path
+        required: true
+        description: Widget identifier
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000
+    get:
+      operationId: getWidget
+      summary: Get a widget
+      tags:
+        - widgets
+      parameters:
+        - name: filter
+          in: query
+          description: Filter widgets by state
+          schema:
+            type: string
+            enum: [all, open, closed]
+        - name: limit
+          in: query
+          description: Page size
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: threshold
+          in: query
+          description: Numeric threshold (min only)
+          schema:
+            type: number
+            format: double
+            minimum: 0.5
+        - name: active
+          in: query
+          description: Boolean filter
+          schema:
+            type: boolean
+        - name: tags
+          in: query
+          description: Array of tag filters
+          schema:
+            type: array
+            items:
+              type: string
+        - name: created
+          in: query
+          description: Creation timestamp
+          schema:
+            type: string
+            format: date-time
+        - name: createdDate
+          in: query
+          description: Creation date
+          schema:
+            type: string
+            format: date
+        - name: X-Request-ID
+          in: header
+          description: Request tracking ID
+          schema:
+            type: string
+            pattern: "^[a-f0-9-]+$"
+        - name: session
+          in: cookie
+          description: Session cookie
+          schema:
+            type: string
+        - name: noSchema
+          in: query
+          description: Parameter with no schema at all
+        - name: requiredFilter
+          in: query
+          required: true
+          description: Explicitly required query parameter
+          schema:
+            type: string
+        - name: email
+          in: query
+          schema:
+            type: string
+            format: email
+        - name: token
+          in: query
+          schema:
+            type: string
+            format: password
+        - name: uuidParam
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: byteParam
+          in: query
+          schema:
+            type: string
+            format: byte
+        - name: patternStr
+          in: query
+          description: String with a pattern constraint
+          schema:
+            type: string
+            pattern: "^[A-Z]{3}-[0-9]{4}$"
+        - name: enumInt
+          in: query
+          description: Integer enum
+          schema:
+            type: integer
+            enum: [1, 2, 3]
+      responses:
+        "200":
+          description: A widget
+  /gadgets:
+    get:
+      operationId: listGadgets
+      summary: List gadgets
+      tags:
+        - gadgets
+      parameters:
+        - name: optionalPathLike
+          in: query
+          description: Optional param with no required field
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A list of gadgets

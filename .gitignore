@@ -1,0 +1,14 @@
+# Compiled binary
+/karl
+
+# Coverage output
+/coverage.out
+
+# Local API spec files (loaded from the working directory at runtime)
+/openapi.yaml
+/openapi.json
+/swagger.yaml
+/swagger.json
+
+# Local project configuration (loaded from the working directory at runtime)
+/karl.yaml

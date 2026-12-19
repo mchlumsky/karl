@@ -1,0 +1,61 @@
+swagger: "2.0"
+info:
+  title: Swagger Parameter Schema Fixture API
+  version: "1.0.0"
+  description: >
+    Swagger 2.0 fixture using parameter-level type/format/enum (no schema
+    blocks), including an implicit-required path parameter.
+host: example.com
+basePath: /api
+paths:
+  /items/{itemId}:
+    get:
+      operationId: getItem
+      summary: Get an item
+      tags:
+        - items
+      parameters:
+        - name: itemId
+          in: path
+          type: integer
+          format: int64
+        - name: status
+          in: query
+          type: string
+          enum: [available, pending, sold]
+        - name: count
+          in: query
+          type: integer
+          format: int32
+        - name: active
+          in: query
+          type: boolean
+        - name: X-Trace
+          in: header
+          type: string
+      responses:
+        "200":
+          description: An item
+  /items:
+    get:
+      operationId: listItems
+      summary: List items
+      tags:
+        - items
+      parameters:
+        - name: tags
+          in: query
+          type: array
+          items:
+            type: string
+          collectionFormat: csv
+        - name: ratio
+          in: query
+          type: number
+          format: double
+        - name: label
+          in: query
+          type: string
+      responses:
+        "200":
+          description: A list of items

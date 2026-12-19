@@ -1,0 +1,24 @@
+openapi: "3.0.3"
+info:
+  title: Servers Fixture API
+  version: "1.0.0"
+  description: OpenAPI 3.0 fixture declaring a servers block, used to test base URL resolution
+servers:
+  - url: https://api.example.com/v1
+    description: Primary server
+paths:
+  /widgets/{widgetId}:
+    parameters:
+      - name: widgetId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getWidget
+      summary: Get a widget
+      tags:
+        - widgets
+      responses:
+        "200":
+          description: A widget
