@@ -16,3 +16,5 @@ jobs:
 
       - name: github-action-svu
         uses: charlesthomas/github-action-svu@v1.2.2+3.4.4
+        with:
+          pushTag: true
