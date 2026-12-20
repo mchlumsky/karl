@@ -83,7 +83,7 @@ homebrew_casks:
       owner: mchlumsky
       name: homebrew-tap
       branch: main
-    homepage: "https://forgejo.monster-inconnu.ts.net/mchlumsky/karl"
+    homepage: "https://github.com/mchlumsky/karl"
     description: "karl"
     binaries:
       - karl
@@ -99,16 +99,11 @@ publishers:
     env:
       - FURY_TOKEN={{ .Env.FURY_TOKEN }}
     cmd: ./scripts/fury-upload.sh {{ .ArtifactName }}
-#
+
 upx:
   - enabled: true
+
 release:
-  gitea:
+  github:
     owner: mchlumsky
     name: karl
-
-force_token: gitea
-
-gitea_urls:
-  api: https://forgejo.monster-inconnu.ts.net/api/v1
-  download: https://forgejo.monster-inconnu.ts.net
