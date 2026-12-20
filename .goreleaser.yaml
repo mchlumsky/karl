@@ -92,13 +92,13 @@ homebrew_casks:
       zsh: completions/karl.zsh
       fish: completions/karl.fish
 
-publishers:
-  - name: fury.io
-    ids:
-      - packages
-    env:
-      - FURY_TOKEN={{ .Env.FURY_TOKEN }}
-    cmd: ./scripts/fury-upload.sh {{ .ArtifactName }}
+# publishers:
+#   - name: fury.io
+#     ids:
+#       - packages
+#     env:
+#       - FURY_TOKEN={{ .Env.FURY_TOKEN }}
+#     cmd: ./scripts/fury-upload.sh {{ .ArtifactName }}
 
 upx:
   - enabled: true
