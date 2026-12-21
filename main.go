@@ -37,10 +37,7 @@ func main() {
 		Use:   "karl",
 		Short: "A command-line client whose commands are generated at runtime from OpenAPI/Swagger specs",
 		Long: `karl is a command-line client whose commands are generated dynamically at
-runtime from an OpenAPI or Swagger specification. The specification comes
-either from a file in the current directory (openapi.json/yaml or swagger.json/yaml)
-or from the apis list in the configuration file; either way, karl creates
-one subcommand per API operation.
+runtime from an OpenAPI or Swagger specification.
 
 Path parameters become positional arguments; query, header, and cookie
 parameters become --q-, --h-, and --c- flags. The base URL comes from the
