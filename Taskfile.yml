@@ -64,7 +64,7 @@ tasks:
   release-snapshot:
     desc: Build a local snapshot release without publishing
     cmds:
-      - goreleaser release --snapshot --clean
+      - goreleaser release --snapshot --clean --skip homebrew
 
   clean:
     desc: Remove build, coverage, and release artifacts
