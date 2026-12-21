@@ -1,9 +1,9 @@
 # karl
 
-karl turns an OpenAPI or Swagger specification into a CLI. Run it in a directory
-containing a spec file and it generates one subcommand per API operation on the
-fly — no code generation step, no client library to maintain, nothing to keep in
-sync with the API.
+karl is a command-line client whose commands are generated dynamically at runtime
+from an OpenAPI or Swagger specification. There is no code generation step, no
+client library to maintain, and nothing to keep in sync with the API. Run it in a
+directory containing a spec file and one subcommand per API operation appears:
 
 ```
 $ karl get-pets --q-limit 10
@@ -43,8 +43,8 @@ hyphens).
 
 - **GET, HEAD, DELETE, OPTIONS, TRACE** are executed as real HTTP requests.
 - **POST** operations with a request body open `$EDITOR` (falling back to `vi`)
-  pre-populated with an example request body — the spec's declared example if
-  present, otherwise one generated from the body schema. The edited file is sent
+  pre-populated with an example request body (the spec's declared example if
+  present, otherwise one generated from the body schema). The edited file is sent
   as the request body.
 - **PUT** and **PATCH** first fetch the current representation of the resource
   with a GET request, open it in `$EDITOR`, and send the saved file as the body.
@@ -128,7 +128,7 @@ petstore-staging list-pets   # same as: karl --api petstore-staging list-pets
 petstore-prod list-pets      # same as: karl --api petstore-prod list-pets
 ```
 
-Symlinks and hardlinks behave identically — only the invoked name matters. If
+Symlinks and hardlinks behave identically; only the invoked name matters. If
 the name you invoked karl under does not match any declared API, karl falls back
 to its normal behavior (the resolution order above). An explicit `--api` flag
 always wins, regardless of the name of the link.
@@ -140,8 +140,8 @@ helper, with nothing to remember at the command line.
 ## Injected headers
 
 An API's `inject` list declares rules naming a command whose output becomes the
-value of a request header — e.g. a bearer token fetched from a credential
-helper:
+value of a request header (e.g. a bearer token fetched from a credential
+helper):
 
 ```yaml
 apis:
@@ -205,5 +205,6 @@ Static completion scripts for bash, zsh, and fish also live in
 
 ## Other commands
 
-- `karl version` — print the version, commit, and build date
-- `karl --help` — full usage; `karl <command> --help` for per-operation help
+- `karl version`: print the version, commit, and build date
+- `karl --help`: usage summary and examples; this README is the full reference,
+  and `karl <command> --help` gives per-operation help

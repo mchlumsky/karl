@@ -153,7 +153,7 @@ type API struct {
 	// KARL_BASE_URL environment variable takes precedence over it.
 	BaseURL string `mapstructure:"baseURL"`
 	// Inject lists rules naming commands whose output karl uses as the
-	// value of request headers sent to this API — e.g. a bearer token
+	// value of request headers sent to this API, e.g. a bearer token
 	// fetched from a credential helper. It is optional; see InjectRule.
 	Inject []InjectRule `mapstructure:"inject"`
 }
@@ -185,8 +185,8 @@ type InjectRule struct {
 // list form decodes unchanged. It is applied to every string-to-[]string
 // conversion; the inject command field is currently the only one.
 func shellCommandHook(f reflect.Type, t reflect.Type, data any) (any, error) {
-	sliceType := reflect.TypeOf([]string(nil))
-	if f != reflect.TypeOf("") || t != sliceType {
+	sliceType := reflect.TypeFor[[]string]()
+	if f != reflect.TypeFor[string]() || t != sliceType {
 		return data, nil
 	}
 	s, ok := data.(string)

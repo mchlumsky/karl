@@ -361,7 +361,7 @@ func TestOpenAPI31SpecificSchemaFeatures(t *testing.T) {
 		t.Fatalf("failed to load 3.1 spec: %v", err)
 	}
 
-	// type: [string, "null"] — SchemaInfo does not capture type, so the
+	// type: [string, "null"]: SchemaInfo does not capture type, so the
 	// schema is present but otherwise empty.
 	p := findParam(t, doc, "", "", "query", "nullableStr")
 	if p.Schema == nil {

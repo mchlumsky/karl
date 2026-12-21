@@ -524,7 +524,7 @@ func TestLoadInject(t *testing.T) {
 		}
 		rule := cfg.APIs[0].Inject[0]
 		// The string form must survive intact: no comma splitting, no
-		// word splitting — it is handed to the shell verbatim.
+		// word splitting; it is handed to the shell verbatim.
 		want := []string{"sh", "-c", "echo a,b"}
 		if got := rule.Command; !slices.Equal(got, want) {
 			t.Errorf("Command = %v, want %v", got, want)

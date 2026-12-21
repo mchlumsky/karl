@@ -35,64 +35,31 @@ var specFiles = []string{
 func main() {
 	rootCmd := &cobra.Command{
 		Use:   "karl",
-		Short: "Generate CLI commands from OpenAPI/Swagger specs",
-		Long: `karl scans the current directory for an OpenAPI or Swagger specification file,
-parses it, and dynamically generates one subcommand per API operation.
+		Short: "A command-line client whose commands are generated at runtime from OpenAPI/Swagger specs",
+		Long: `karl is a command-line client whose commands are generated dynamically at
+runtime from an OpenAPI or Swagger specification. The specification comes
+either from a file in the current directory (openapi.json/yaml or swagger.json/yaml)
+or from the apis list in the configuration file; either way, karl creates
+one subcommand per API operation.
 
-Header parameters become --h-{name} flags, query parameters become --q-{name} flags,
-cookie parameters become --c-{name} flags,
-path parameters become positional arguments (ordered by appearance).
+Path parameters become positional arguments; query, header, and cookie
+parameters become --q-, --h-, and --c- flags. The base URL comes from the
+spec and can be overridden by the configuration's baseURL field or the
+KARL_BASE_URL environment variable.
 
-GET, HEAD, DELETE, OPTIONS, TRACE, and POST operations are executed as real HTTP requests. The base URL is
-taken from the spec (servers for OpenAPI 3.x, host/basePath/schemes for Swagger 2.0); an API's baseURL
-field in the configuration overrides the spec's own servers/host, and the KARL_BASE_URL environment
-variable takes precedence over both.
+See the README for the full reference: configuration file, multiple APIs, injected
+headers, logging, and environment variables.`,
+		Example: `  # Query, header, and cookie parameters become prefixed flags
+  karl get-pets --q-limit 10 --h-accept application/json --c-session abc123
 
-POST operations with a request body open $EDITOR (falling back to vi) pre-populated with
-an example request body — the spec's declared example if present, otherwise one generated
-from the body schema. The edited file is sent as the request body.
+  # Path parameters become positional arguments, ordered by appearance
+  karl get-pet 42
 
-PUT and PATCH operations first fetch the current representation of the resource with a GET
-request, open it in $EDITOR (falling back to vi), and send the saved file as the request
-body. If the GET fails, the editor is pre-populated with an example body generated from
-the spec when one is declared. Operations with non-standard methods (e.g. WebDAV's
-PROPFIND) are printed as a dry run.
+  # Select an API declared in the configuration
+  karl --api petstore get-pets
 
-YAML and JSON request bodies are presented in the editor as YAML and converted back to
-the media type the spec declares before sending. Request bodies with any other media type
-(e.g. application/xml) are presented and sent verbatim: the bytes saved in the editor are
-sent unchanged with the spec's Content-Type.
-
-The configuration file is discovered in this order: the file named by the KARL_CONFIG
-environment variable (when set), the project-local ./karl.yaml, and the user-global
-$XDG_CONFIG_HOME/karl/config.yaml (defaulting to ~/.config/karl/config.yaml). The
-configuration must declare apiVersion (karl/v1alpha1) and kind (Config), and sets
-httpTimeout: the timeout applied to HTTP client operations (optional, default 30s)
-and logLevel: the log level for diagnostics (optional, default info). The configuration
-may also declare apis: an optional list of APIs, each with a name, a spec pointing at
-its OpenAPI or Swagger specification (a filesystem path; relative paths resolve against
-the directory of the configuration file, remote specs are not supported), an optional
-baseURL that overrides the spec's own servers/host, and an optional inject list: rules
-naming a command (a shell command string, or a list of arguments run without a shell)
-whose output becomes the value of a request header — e.g. a bearer token fetched from
-a credential helper. A rule may declare sensitive: true to mask the header's value in
-diagnostic output. Explicit --h-* flags take precedence over injected header values.
-Unknown fields and unsupported apiVersion or kind values are rejected.
-
-When the configuration declares apis, one of them is selected and its spec overrides any
-spec file found in the current directory. The selection is resolved in order: the --api flag
-names the API to use; otherwise, when karl was invoked under a name that matches a declared
-API — e.g. a symlink or hardlink "palatine" pointing at karl — that name is used as though
-passed to --api; otherwise the KARL_API environment variable names it; and with none of them,
-the first entry is used. An API name that matches no entry is an error, except that an
-invoked name matching no declared API is simply ignored and the usual selection applies.
-When no APIs are declared, karl scans the current directory as usual.
-
-Diagnostics are written to stderr and filtered by log level, which can be set in
-three ways with the following precedence: the --log-level flag, the KARL_LOG_LEVEL
-environment variable, and the logLevel key in the configuration file. Levels: debug
-(full request/response incl. headers), info (default: status line + body summary),
-warn (non-fatal warnings), error (fatal errors only).`,
+  # Override the base URL from the spec
+  KARL_BASE_URL=https://staging.example.com karl get-pets`,
 	}
 
 	// Load and validate the configuration before doing anything else; a broken
@@ -196,7 +163,7 @@ func resolveAPIName(flagValue string, invoked string, cfg *config.Config) string
 // matches the Name of one of the APIs declared in cfg: invoking karl through
 // a symlink or hardlink named after a declared API behaves as though --api
 // name had been given. It returns "" when invoked is empty, when no APIs are
-// declared, or when no declared API carries that name — an unmatched invoked
+// declared, or when no declared API carries that name. An unmatched invoked
 // name is ignored, leaving the usual selection in place.
 func apiNameForInvokedName(invoked string, cfg *config.Config) string {
 	if cfg == nil || invoked == "" || len(cfg.APIs) == 0 {
@@ -273,7 +240,7 @@ func isShellCompletionRequest(args []string) bool {
 // When apiName names one of the APIs declared in the configuration, that
 // API's spec is used; otherwise the first declared API is used, or the first
 // spec file found in the current directory when the configuration declares
-// none. An unknown apiName is a hard error — except during a shell-completion
+// none. An unknown apiName is a hard error, except during a shell-completion
 // request, which falls back to the default API; other problems finding a spec
 // are silent so 'karl -h' still works.
 func addSpecCommands(cmd *cobra.Command, cfg *config.Config, apiName string) {
@@ -291,7 +258,7 @@ func addSpecCommands(cmd *cobra.Command, cfg *config.Config, apiName string) {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
-		// No spec found – inject a hint into the help output
+		// No spec found: inject a hint into the help output
 		cmd.Long = cmd.Long + "\n\nNote: run karl in a directory containing openapi.json/yaml or swagger.json/yaml, or declare APIs in the configuration file, to generate CLI commands."
 		return // Show root help with no children
 	}

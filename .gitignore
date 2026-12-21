@@ -1,6 +1,9 @@
 # Compiled binary
 /karl
 
+# GoReleaser build output
+/dist/
+
 # Coverage output
 /coverage.out
 

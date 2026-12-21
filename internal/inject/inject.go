@@ -19,7 +19,7 @@ const DefaultTimeout = 30 * time.Second
 
 // Run executes command and returns its output with leading and trailing
 // whitespace trimmed. command is an argv slice: command[0] is the program and
-// the rest are its arguments. The command runs without a shell — rules whose
+// the rest are its arguments. The command runs without a shell; rules whose
 // command was declared as a single string are normalized to an sh -c
 // invocation by the configuration layer (see karl/internal/config).
 //

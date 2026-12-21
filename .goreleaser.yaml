@@ -63,7 +63,7 @@ nfpms:
   - file_name_template: "{{ .ConventionalFileName }}"
     id: packages
     homepage: "https://github.com/mchlumsky/{{ .ProjectName }}"
-    description: karl
+    description: "A command-line client whose commands are generated at runtime from an OpenAPI or Swagger specification"
     maintainer: Martin Chlumsky <martin.chlumsky@gmail.com>
     license: MIT
     contents:
@@ -84,7 +84,7 @@ homebrew_casks:
       name: homebrew-tap
       branch: main
     homepage: "https://github.com/mchlumsky/karl"
-    description: "karl"
+    description: "A command-line client whose commands are generated at runtime from an OpenAPI or Swagger specification"
     binaries:
       - karl
     completions:
