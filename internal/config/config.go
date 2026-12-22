@@ -19,8 +19,9 @@
 // URL: relative spec paths resolve against the directory of the configuration
 // file being used, and absolute paths are used unchanged. A spec declared as an
 // http or https URL is fetched over HTTP when karl generates commands, with the
-// API's inject rules applied as request headers on that fetch; no caching is
-// performed.
+// API's inject rules applied as request headers on that fetch; the fetched
+// specification is cached under the XDG cache directory for one hour (see
+// karl/internal/cache).
 //
 // Each apis entry may also declare a baseURL that overrides the base URL the
 // specification itself derives (servers for OpenAPI 3.x, host/basePath/schemes
@@ -150,7 +151,9 @@ type API struct {
 	// a relative path, it is resolved against the directory holding the
 	// configuration file. A URL spec is kept as declared and fetched over
 	// HTTP when karl generates commands; the API's inject rules are applied
-	// as request headers on that fetch.
+	// as request headers on that fetch, and the fetched specification is
+	// cached under the XDG cache directory for one hour (see
+	// karl/internal/cache).
 	Spec string `mapstructure:"spec"`
 	// BaseURL overrides the base URL the API's specification derives from
 	// its servers (OpenAPI 3.x) or host/basePath/schemes (Swagger 2.0).

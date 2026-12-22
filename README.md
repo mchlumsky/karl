@@ -161,9 +161,11 @@ apis:
   debug-level request logs).
 - Explicit `--h-*` flags take precedence over injected header values.
 - Commands time out after 30 seconds.
-- When an API's `spec` is an `http`/`https` URL, karl fetches the specification
-  over HTTP every time it generates commands (no caching), applying the API's
-  `inject` rules as request headers on that fetch.
+- When an API's `spec` is an `http`/`https` URL, karl fetches the
+  specification over HTTP, applying the API's `inject` rules as request
+  headers on that fetch, and caches the response under the XDG cache
+  directory (`$XDG_CACHE_HOME/karl`, defaulting to `~/.cache/karl`) for one
+  hour (3600 seconds); while the cached entry is fresh, no fetch occurs.
 
 ## Logging
 
@@ -205,6 +207,7 @@ by the flag and remain controlled by the log level.
 | `KARL_LOG_LEVEL`  | log level (see [Logging](#logging))                           |
 | `EDITOR`          | editor used to compose request bodies (falls back to `vi`)      |
 | `XDG_CONFIG_HOME` | locates the user-global configuration directory                 |
+| `XDG_CACHE_HOME`  | locates the user cache directory (cached remote specs)          |
 
 ## Shell completion
 

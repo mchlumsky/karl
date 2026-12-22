@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,7 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"karl/internal/cache"
 	"karl/internal/config"
 	"karl/internal/logging"
 )
@@ -356,13 +359,15 @@ const remoteSpecYAML = "openapi: \"3.0.3\"\n" +
 
 // TestLoadSpecDocRemoteSpec verifies that a spec declared as an http/https URL
 // is fetched over HTTP, with the API's inject rules applied as request
-// headers, and parsed into a command-generating document.
+// headers, cached under the XDG cache directory, and parsed into a
+// command-generating document.
 func TestLoadSpecDocRemoteSpec(t *testing.T) {
 	// Keep the fetch diagnostics out of the test output.
 	logging.SetOutput(io.Discard)
 	t.Cleanup(func() { logging.SetOutput(os.Stderr) })
 
 	t.Run("fetches the spec with the injected headers", func(t *testing.T) {
+		t.Setenv(cache.EnvXDGCacheHome, t.TempDir())
 		var gotAuth string
 		var requests int
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -398,6 +403,7 @@ func TestLoadSpecDocRemoteSpec(t *testing.T) {
 	})
 
 	t.Run("fetch works without inject rules", func(t *testing.T) {
+		t.Setenv(cache.EnvXDGCacheHome, t.TempDir())
 		var gotAuth string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotAuth = r.Header.Get("Authorization")
@@ -419,6 +425,7 @@ func TestLoadSpecDocRemoteSpec(t *testing.T) {
 	})
 
 	t.Run("non-2xx response is an error", func(t *testing.T) {
+		t.Setenv(cache.EnvXDGCacheHome, t.TempDir())
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "not found", http.StatusNotFound)
 		}))
@@ -431,6 +438,7 @@ func TestLoadSpecDocRemoteSpec(t *testing.T) {
 	})
 
 	t.Run("failing inject command is an error", func(t *testing.T) {
+		t.Setenv(cache.EnvXDGCacheHome, t.TempDir())
 		var requests int
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			requests++
@@ -468,6 +476,82 @@ func TestLoadSpecDocRemoteSpec(t *testing.T) {
 		}
 		if len(doc.PathItems()) == 0 {
 			t.Error("spec yielded no path items")
+		}
+	})
+
+	t.Run("a fresh cached spec avoids a second fetch", func(t *testing.T) {
+		t.Setenv(cache.EnvXDGCacheHome, t.TempDir())
+		var requests int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			_, _ = io.WriteString(w, remoteSpecYAML)
+		}))
+		t.Cleanup(srv.Close)
+
+		// The inject command runs only for the fetch, not for the cache hit.
+		injects := filepath.Join(t.TempDir(), "injects")
+		api := &config.API{
+			Name: "remote",
+			Spec: srv.URL + "/openapi.yaml",
+			Inject: []config.InjectRule{{
+				Command: []string{"sh", "-c", fmt.Sprintf("echo inject >> %q; echo 'Bearer t'", injects)},
+				Name:    "Authorization",
+			}},
+		}
+
+		for i := 0; i < 2; i++ {
+			doc, err := loadSpecDoc(context.Background(), api.Spec, api)
+			if err != nil {
+				t.Fatalf("call %d: unexpected error: %v", i+1, err)
+			}
+			if len(doc.PathItems()) == 0 {
+				t.Fatalf("call %d: spec yielded no path items", i+1)
+			}
+		}
+		if requests != 1 {
+			t.Errorf("server received %d requests, want 1", requests)
+		}
+		data, err := os.ReadFile(injects)
+		if err != nil {
+			t.Fatalf("reading the inject counter: %v", err)
+		}
+		if got := len(strings.Split(strings.TrimSpace(string(data)), "\n")); got != 1 {
+			t.Errorf("inject command ran %d times, want 1", got)
+		}
+	})
+
+	t.Run("a stale cached spec is fetched again", func(t *testing.T) {
+		t.Setenv(cache.EnvXDGCacheHome, t.TempDir())
+		var requests int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			_, _ = io.WriteString(w, remoteSpecYAML)
+		}))
+		t.Cleanup(srv.Close)
+
+		api := &config.API{Name: "remote", Spec: srv.URL + "/openapi.yaml"}
+		if _, err := loadSpecDoc(context.Background(), api.Spec, api); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if requests != 1 {
+			t.Fatalf("server received %d requests, want 1", requests)
+		}
+
+		// Age the cached entry past the TTL.
+		p, err := cache.Path(api.Spec)
+		if err != nil {
+			t.Fatalf("resolving the cache path: %v", err)
+		}
+		past := time.Now().Add(-2 * cache.TTL)
+		if err := os.Chtimes(p, past, past); err != nil {
+			t.Fatalf("aging the cache entry: %v", err)
+		}
+
+		if _, err := loadSpecDoc(context.Background(), api.Spec, api); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if requests != 2 {
+			t.Errorf("server received %d requests, want 2", requests)
 		}
 	})
 }
