@@ -1,6 +1,10 @@
 package main
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -312,6 +316,131 @@ func TestResolveSpecPath(t *testing.T) {
 
 		if _, _, err := resolveSpecPath(config.Default(), ""); err == nil {
 			t.Fatal("expected an error when no spec is available")
+		}
+	})
+}
+
+// remoteSpecYAML is a minimal OpenAPI 3.0 specification served by the test
+// server in TestLoadSpecDocRemoteSpec.
+const remoteSpecYAML = "openapi: \"3.0.3\"\n" +
+	"info:\n  title: Remote API\n  version: \"1.0.0\"\n" +
+	"paths:\n  /pets:\n    get:\n      operationId: listPets\n" +
+	"      responses:\n        \"200\":\n          description: Successful response\n"
+
+// TestLoadSpecDocRemoteSpec verifies that a spec declared as an http/https URL
+// is fetched over HTTP, with the API's inject rules applied as request
+// headers, and parsed into a command-generating document.
+func TestLoadSpecDocRemoteSpec(t *testing.T) {
+	// Keep the fetch diagnostics out of the test output.
+	logging.SetOutput(io.Discard)
+	t.Cleanup(func() { logging.SetOutput(os.Stderr) })
+
+	t.Run("fetches the spec with the injected headers", func(t *testing.T) {
+		var gotAuth string
+		var requests int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			gotAuth = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/yaml")
+			_, _ = io.WriteString(w, remoteSpecYAML)
+		}))
+		t.Cleanup(srv.Close)
+
+		api := &config.API{
+			Name: "remote",
+			Spec: srv.URL + "/openapi.yaml",
+			Inject: []config.InjectRule{{
+				Command: []string{"sh", "-c", "echo 'Bearer secret-token'"},
+				Name:    "Authorization",
+			}},
+		}
+
+		doc, err := loadSpecDoc(context.Background(), api.Spec, api)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if requests != 1 {
+			t.Errorf("server received %d requests, want 1", requests)
+		}
+		if gotAuth != "Bearer secret-token" {
+			t.Errorf("server received Authorization %q, want %q", gotAuth, "Bearer secret-token")
+		}
+		if len(doc.PathItems()) == 0 {
+			t.Error("fetched spec yielded no path items")
+		}
+	})
+
+	t.Run("fetch works without inject rules", func(t *testing.T) {
+		var gotAuth string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotAuth = r.Header.Get("Authorization")
+			_, _ = io.WriteString(w, remoteSpecYAML)
+		}))
+		t.Cleanup(srv.Close)
+
+		api := &config.API{Name: "remote", Spec: srv.URL + "/openapi.yaml"}
+		doc, err := loadSpecDoc(context.Background(), api.Spec, api)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if gotAuth != "" {
+			t.Errorf("server received Authorization %q, want none", gotAuth)
+		}
+		if len(doc.PathItems()) == 0 {
+			t.Error("fetched spec yielded no path items")
+		}
+	})
+
+	t.Run("non-2xx response is an error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "not found", http.StatusNotFound)
+		}))
+		t.Cleanup(srv.Close)
+
+		api := &config.API{Name: "remote", Spec: srv.URL + "/openapi.yaml"}
+		if _, err := loadSpecDoc(context.Background(), api.Spec, api); err == nil {
+			t.Fatal("expected an error for a non-2xx response")
+		}
+	})
+
+	t.Run("failing inject command is an error", func(t *testing.T) {
+		var requests int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			_, _ = io.WriteString(w, remoteSpecYAML)
+		}))
+		t.Cleanup(srv.Close)
+
+		api := &config.API{
+			Name: "remote",
+			Spec: srv.URL + "/openapi.yaml",
+			Inject: []config.InjectRule{{
+				Command: []string{"sh", "-c", "echo oops >&2; exit 3"},
+				Name:    "Authorization",
+			}},
+		}
+		if _, err := loadSpecDoc(context.Background(), api.Spec, api); err == nil {
+			t.Fatal("expected an error when the inject command fails")
+		}
+		if requests != 0 {
+			t.Errorf("server received %d requests, want 0", requests)
+		}
+	})
+
+	t.Run("local path sources are read from disk", func(t *testing.T) {
+		dir := t.TempDir()
+		specPath := filepath.Join(dir, "openapi.yaml")
+		if err := os.WriteFile(specPath, []byte(remoteSpecYAML), 0o644); err != nil {
+			t.Fatalf("writing spec: %v", err)
+		}
+
+		api := &config.API{Name: "local", Spec: specPath}
+		doc, err := loadSpecDoc(context.Background(), api.Spec, api)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(doc.PathItems()) == 0 {
+			t.Error("spec yielded no path items")
 		}
 	})
 }

@@ -2,6 +2,7 @@ package spec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -24,7 +25,11 @@ func DetectFormat(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to read file: %w", err)
 	}
+	return detectFormat(data)
+}
 
+// detectFormat determines the spec format from the specification content.
+func detectFormat(data []byte) (string, error) {
 	content := strings.TrimSpace(string(data))
 	if len(content) == 0 {
 		return "unknown", fmt.Errorf("empty file")
@@ -57,14 +62,19 @@ func DetectFormat(path string) (string, error) {
 
 // LoadSpec parses the spec file at path and returns it as a SpecDoc.
 func LoadSpec(ctx context.Context, path string) (SpecDoc, error) {
-	format, err := DetectFormat(path)
-	if err != nil {
-		return nil, err
-	}
-
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read file: %w", err)
+	}
+	return ParseSpec(ctx, data)
+}
+
+// ParseSpec parses specification bytes (e.g. a specification fetched from a
+// remote http/https URL) and returns it as a SpecDoc.
+func ParseSpec(ctx context.Context, data []byte) (SpecDoc, error) {
+	format, err := detectFormat(data)
+	if err != nil {
+		return nil, err
 	}
 
 	switch format {
@@ -83,7 +93,7 @@ func LoadSpec(ctx context.Context, path string) (SpecDoc, error) {
 		return &swaggerDoc{doc}, nil
 
 	default:
-		return nil, fmt.Errorf("unknown spec format for %s", path)
+		return nil, errors.New("unknown spec format")
 	}
 }
 

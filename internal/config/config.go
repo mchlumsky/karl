@@ -15,10 +15,12 @@
 //	        name: Authorization
 //
 // The apis list is optional. Each entry declares an API by name, points at
-// its OpenAPI or Swagger specification with a filesystem path: relative spec
-// paths resolve against the directory of the configuration file being used,
-// and absolute paths are used unchanged. Remote specs (anything carrying a URL
-// scheme such as file:// or https://) are not supported.
+// its OpenAPI or Swagger specification with a filesystem path or an http/https
+// URL: relative spec paths resolve against the directory of the configuration
+// file being used, and absolute paths are used unchanged. A spec declared as an
+// http or https URL is fetched over HTTP when karl generates commands, with the
+// API's inject rules applied as request headers on that fetch; no caching is
+// performed.
 //
 // Each apis entry may also declare a baseURL that overrides the base URL the
 // specification itself derives (servers for OpenAPI 3.x, host/basePath/schemes
@@ -143,9 +145,12 @@ type Config struct {
 type API struct {
 	// Name identifies the API.
 	Name string `mapstructure:"name"`
-	// Spec is the filesystem path of the API's OpenAPI or Swagger
-	// specification. When the configuration file declares a relative path,
-	// it is resolved against the directory holding the configuration file.
+	// Spec is the filesystem path or the http/https URL of the API's
+	// OpenAPI or Swagger specification. When the configuration file declares
+	// a relative path, it is resolved against the directory holding the
+	// configuration file. A URL spec is kept as declared and fetched over
+	// HTTP when karl generates commands; the API's inject rules are applied
+	// as request headers on that fetch.
 	Spec string `mapstructure:"spec"`
 	// BaseURL overrides the base URL the API's specification derives from
 	// its servers (OpenAPI 3.x) or host/basePath/schemes (Swagger 2.0).
@@ -349,12 +354,13 @@ func validate(cfg *Config, v *viper.Viper, path string) error {
 }
 
 // validateAPIs enforces the constraints on the optional apis list: every entry
-// must declare a non-empty name and a spec that names an existing local file,
-// and relative spec paths are resolved against the directory holding the
-// configuration file. Remote references are not supported: a spec carrying a
-// URL scheme (file://, https://, ...) is rejected. A declared baseURL is
-// validated as an absolute URL; an absent one simply means no override. Each
-// entry's inject list is validated by validateInjectRules.
+// must declare a non-empty name and a spec. A spec is either a filesystem path
+// (relative paths are resolved against the directory holding the configuration
+// file and must name an existing file) or an http/https URL, which is kept as
+// declared and fetched over HTTP when karl generates commands. Any other URL
+// scheme is rejected. A declared baseURL is validated as an absolute URL; an
+// absent one simply means no override. Each entry's inject list is validated
+// by validateInjectRules.
 func validateAPIs(cfg *Config, path string) error {
 	dir := filepath.Dir(path)
 	for i := range cfg.APIs {
@@ -366,14 +372,19 @@ func validateAPIs(cfg *Config, path string) error {
 		switch {
 		case spec == "":
 			return fmt.Errorf("apis[%d] (%s) in %s is missing spec", i, api.Name, path)
+		case IsRemoteSpec(spec):
+			// An http/https URL: kept as declared; the specification is
+			// fetched over HTTP when karl generates commands (see main and
+			// karl/internal/httpclient).
 		case strings.Contains(spec, "://"):
-			return fmt.Errorf("apis[%d] (%s) in %s declares spec %q: remote specs are not supported, use a local file path", i, api.Name, path, spec)
-		}
-		if !filepath.IsAbs(spec) {
-			spec = filepath.Join(dir, spec)
-		}
-		if !isFile(spec) {
-			return fmt.Errorf("apis[%d] (%s) in %s declares spec %s, which does not exist", i, api.Name, path, spec)
+			return fmt.Errorf("apis[%d] (%s) in %s declares spec %q: remote specs must be http or https URLs", i, api.Name, path, spec)
+		default:
+			if !filepath.IsAbs(spec) {
+				spec = filepath.Join(dir, spec)
+			}
+			if !isFile(spec) {
+				return fmt.Errorf("apis[%d] (%s) in %s declares spec %s, which does not exist", i, api.Name, path, spec)
+			}
 		}
 		api.Spec = spec
 
@@ -388,6 +399,15 @@ func validateAPIs(cfg *Config, path string) error {
 		}
 	}
 	return nil
+}
+
+// IsRemoteSpec reports whether spec names a remote specification: an http or
+// https URL with a host. Only these schemes are accepted for the spec field of
+// an API entry; karl fetches such a specification over HTTP when it generates
+// commands, applying the API's inject rules as request headers on the fetch.
+func IsRemoteSpec(spec string) bool {
+	u, err := url.Parse(strings.TrimSpace(spec))
+	return err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https")
 }
 
 // validateInjectRules enforces the constraints on an API's optional inject

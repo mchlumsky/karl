@@ -603,12 +603,17 @@ func TestLoadRejectsBadAPIs(t *testing.T) {
 			name:        "file:// spec is not supported",
 			content:     "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: file://./openapi.yaml\n",
 			setupSpecs:  true,
-			wantErrPart: "remote specs are not supported",
+			wantErrPart: "remote specs must be http or https",
 		},
 		{
-			name:        "http:// spec is not supported",
-			content:     "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: http://example.com/openapi.yaml\n",
-			wantErrPart: "remote specs are not supported",
+			name:        "ftp:// spec is not supported",
+			content:     "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ftp://example.com/openapi.yaml\n",
+			wantErrPart: "remote specs must be http or https",
+		},
+		{
+			name:        "spec URL without a host is not supported",
+			content:     "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: http://\n",
+			wantErrPart: "remote specs must be http or https",
 		},
 		{
 			name:        "missing spec file",
@@ -701,6 +706,36 @@ func TestLoadRejectsBadAPIs(t *testing.T) {
 			}
 			if tt.wantErrPart != "" && !strings.Contains(err.Error(), tt.wantErrPart) {
 				t.Errorf("error %q should contain %q", err, tt.wantErrPart)
+			}
+		})
+	}
+}
+
+func TestLoadFileAcceptsRemoteSpecURL(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+	}{
+		{"https URL", "https://api.example.com/openapi.yaml"},
+		{"http URL", "http://api.example.com/openapi.yaml"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, ProjectConfigFile)
+			writeFile(t, path, "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: "+tt.url+"\n")
+
+			cfg, err := LoadFile(path)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(cfg.APIs) != 1 {
+				t.Fatalf("APIs = %+v, want one entry", cfg.APIs)
+			}
+			// The URL spec is kept as declared: no path resolution applies.
+			if cfg.APIs[0].Spec != tt.url {
+				t.Errorf("Spec = %q, want %q", cfg.APIs[0].Spec, tt.url)
 			}
 		})
 	}

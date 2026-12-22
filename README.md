@@ -97,9 +97,9 @@ apis:                   # optional list of APIs (see below)
 
 - `httpTimeout` bounds how long a single HTTP request may take (default 30s).
 - `logLevel` sets the default log level (see [Logging](#logging)).
-- Each `apis` entry declares one API: a `name`, a `spec` (a filesystem path;
-  relative paths resolve against the directory of the configuration file, remote
-  specs are not supported), an optional `baseURL` override, and an optional
+- Each `apis` entry declares one API: a `name`, a `spec` (a filesystem path,
+  or an `http`/`https` URL; relative paths resolve against the directory of the
+  configuration file), an optional `baseURL` override, and an optional
   `inject` list.
 
 ## Multiple APIs
@@ -161,6 +161,9 @@ apis:
   debug-level request logs).
 - Explicit `--h-*` flags take precedence over injected header values.
 - Commands time out after 30 seconds.
+- When an API's `spec` is an `http`/`https` URL, karl fetches the specification
+  over HTTP every time it generates commands (no caching), applying the API's
+  `inject` rules as request headers on that fetch.
 
 ## Logging
 

@@ -134,7 +134,7 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 					if err := applyInjectedHeaders(headerFlags, opts.Inject); err != nil {
 						return err
 					}
-					sensitive := sensitiveHeaderNames(opts.Inject)
+					sensitive := inject.SensitiveHeaders(opts.Inject)
 					baseURL, err := httpclient.ResolveBaseURL(doc, opts.BaseURL)
 					if err != nil {
 						return err
@@ -260,32 +260,16 @@ func getOrderedPathParams(path string, params map[string][]spec.Param) []spec.Pa
 // wins: a header the caller set on the command line is never overwritten by
 // command output.
 func applyInjectedHeaders(headerFlags map[string]string, rules []config.InjectRule) error {
-	for _, rule := range rules {
-		out, err := inject.Run(context.Background(), rule.Command, inject.DefaultTimeout)
-		if err != nil {
-			return fmt.Errorf("injecting header %q: %w", rule.Name, err)
-		}
-		if strings.ContainsAny(out, "\r\n") {
-			return fmt.Errorf("command output for header %q contains a newline", rule.Name)
-		}
-		if !hasHeaderFold(headerFlags, rule.Name) {
-			headerFlags[rule.Name] = out
+	values, err := inject.Values(context.Background(), rules)
+	if err != nil {
+		return err
+	}
+	for name, value := range values {
+		if !hasHeaderFold(headerFlags, name) {
+			headerFlags[name] = value
 		}
 	}
 	return nil
-}
-
-// sensitiveHeaderNames returns the set of header names that the inject rules
-// declare sensitive, canonicalized the way net/http stores header names so
-// lookups are case-insensitive.
-func sensitiveHeaderNames(rules []config.InjectRule) map[string]bool {
-	sensitive := make(map[string]bool)
-	for _, rule := range rules {
-		if rule.Sensitive {
-			sensitive[http.CanonicalHeaderKey(rule.Name)] = true
-		}
-	}
-	return sensitive
 }
 
 // hasHeaderFold reports whether the map already holds a value for the header

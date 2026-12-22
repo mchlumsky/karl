@@ -7,9 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os/exec"
 	"strings"
 	"time"
+
+	"karl/internal/config"
 )
 
 // DefaultTimeout bounds how long a single command may run. Commands that need
@@ -57,4 +60,38 @@ func Run(ctx context.Context, command []string, timeout time.Duration) (string, 
 		return "", fmt.Errorf("command %q produced no output", display)
 	}
 	return out, nil
+}
+
+// Values runs each rule's command and returns the values to inject, keyed by
+// the rule's header name. A rule whose command fails, times out, or produces
+// multi-line output makes Values fail. It is used both when sending requests to
+// an API (see karl/internal/commands) and when fetching a remote specification
+// (see main).
+func Values(ctx context.Context, rules []config.InjectRule) (map[string]string, error) {
+	values := make(map[string]string, len(rules))
+	for _, rule := range rules {
+		out, err := Run(ctx, rule.Command, DefaultTimeout)
+		if err != nil {
+			return nil, fmt.Errorf("injecting header %q: %w", rule.Name, err)
+		}
+		if strings.ContainsAny(out, "\r\n") {
+			return nil, fmt.Errorf("command output for header %q contains a newline", rule.Name)
+		}
+		values[rule.Name] = out
+	}
+	return values, nil
+}
+
+// SensitiveHeaders returns the set of header names that the rules declare
+// sensitive, canonicalized the way net/http stores header names so lookups are
+// case-insensitive. It names the headers whose values must be masked in karl's
+// diagnostic output (e.g. the debug-level request log).
+func SensitiveHeaders(rules []config.InjectRule) map[string]bool {
+	sensitive := make(map[string]bool)
+	for _, rule := range rules {
+		if rule.Sensitive {
+			sensitive[http.CanonicalHeaderKey(rule.Name)] = true
+		}
+	}
+	return sensitive
 }

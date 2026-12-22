@@ -13,6 +13,7 @@ import (
 	"karl/internal/commands"
 	"karl/internal/config"
 	"karl/internal/httpclient"
+	"karl/internal/inject"
 	"karl/internal/logging"
 	"karl/internal/spec"
 )
@@ -67,6 +68,14 @@ headers, logging, and environment variables.`,
 		os.Exit(1)
 	}
 	httpclient.SetTimeout(cfg.HTTPTimeout)
+
+	// Resolve the log level before building the command tree so that
+	// diagnostics emitted while the spec is loaded (e.g. a remote spec
+	// fetch) are logged at the configured level. PersistentPreRunE resolves
+	// it again once cobra has parsed the command line.
+	if lvl, err := resolveLogLevel(preparseFlagValue(os.Args[1:], "log-level"), cfg.LogLevel); err == nil {
+		logging.SetLevel(lvl)
+	}
 
 	// The --api flag chooses which of the APIs declared in the configuration
 	// generates the command tree. Unlike --log-level, its value must be known
@@ -261,7 +270,7 @@ func addSpecCommands(cmd *cobra.Command, cfg *config.Config, apiName string) {
 	}
 
 	ctx := context.Background()
-	doc, err := spec.LoadSpec(ctx, specPath)
+	doc, err := loadSpecDoc(ctx, specPath, api)
 	if err != nil {
 		return // Silently skip on load error so 'karl -h' still works
 	}
@@ -278,6 +287,25 @@ func addSpecCommands(cmd *cobra.Command, cfg *config.Config, apiName string) {
 	}
 
 	cmd.AddCommand(subCommands...)
+}
+
+// loadSpecDoc loads the API specification. When the configuration's spec field
+// names an http/https URL, the specification is fetched over HTTP with the API's
+// inject rules applied as request headers (see karl/internal/inject); no caching
+// is performed. Otherwise the specification is read from the filesystem path.
+func loadSpecDoc(ctx context.Context, source string, api *config.API) (spec.SpecDoc, error) {
+	if api != nil && config.IsRemoteSpec(source) {
+		headers, err := inject.Values(ctx, api.Inject)
+		if err != nil {
+			return nil, err
+		}
+		data, _, err := httpclient.FetchResource(source, headers, nil, inject.SensitiveHeaders(api.Inject))
+		if err != nil {
+			return nil, err
+		}
+		return spec.ParseSpec(ctx, data)
+	}
+	return spec.LoadSpec(ctx, source)
 }
 
 func findSpecFile() (string, error) {
