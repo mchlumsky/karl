@@ -3,7 +3,7 @@
 // The four levels, from most to least verbose:
 //
 //	debug  full request/response including headers
-//	info   status line + body summary (the default)
+//	info   status line + response body (the default)
 //	warn   non-fatal warnings
 //	error  fatal errors only
 //
@@ -38,7 +38,7 @@ type Level int
 const (
 	// LevelDebug logs full requests and responses, including headers.
 	LevelDebug Level = iota
-	// LevelInfo logs the status line and a body summary.
+	// LevelInfo logs the status line and the response body contents.
 	LevelInfo
 	// LevelWarn logs non-fatal warnings.
 	LevelWarn
@@ -132,7 +132,8 @@ func logf(l Level, format string, args ...any) {
 // headers.
 func Debugf(format string, args ...any) { logf(LevelDebug, format, args...) }
 
-// Infof logs a message at info level: the status line and a body summary.
+// Infof logs a message at info level: the status line and the response body
+// contents.
 func Infof(format string, args ...any) { logf(LevelInfo, format, args...) }
 
 // Warnf logs a message at warn level: a non-fatal warning.

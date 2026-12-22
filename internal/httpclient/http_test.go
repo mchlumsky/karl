@@ -229,8 +229,8 @@ func TestResolveBaseURL(t *testing.T) {
 
 // TestPerformRequestLogging verifies the log-level gating of the request and
 // response diagnostics: debug logs the full request/response including
-// headers, info logs only the status line and a body summary, and warn logs
-// nothing for a successful request.
+// headers, info logs the status line and the response body contents, and warn
+// logs nothing for a successful request.
 func TestPerformRequestLogging(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -268,7 +268,7 @@ func TestPerformRequestLogging(t *testing.T) {
 		}
 	})
 
-	t.Run("info logs the status line and body summary only", func(t *testing.T) {
+	t.Run("info logs the status line and the response body contents", func(t *testing.T) {
 		logging.SetLevel(logging.LevelInfo)
 		buf.Reset()
 		if err := PerformRequest(http.MethodGet, srv.URL+"/books", map[string]string{"X-Api-Key": "***"}, nil, nil, nil, nil, ""); err != nil {
@@ -278,11 +278,11 @@ func TestPerformRequestLogging(t *testing.T) {
 		if !strings.Contains(out, "Status: 200 OK") {
 			t.Errorf("info output missing the status line:\n%s", out)
 		}
-		if !strings.Contains(out, "Body: 17 bytes") {
-			t.Errorf("info output missing the body summary:\n%s", out)
+		if !strings.Contains(out, `Body: {"hello":"world"}`) {
+			t.Errorf("info output missing the response body contents:\n%s", out)
 		}
-		if strings.Contains(out, "X-Api-Key") || strings.Contains(out, "hello") {
-			t.Errorf("info output should not include headers or the full body:\n%s", out)
+		if strings.Contains(out, "X-Api-Key") || strings.Contains(out, "Content-Type") {
+			t.Errorf("info output should not include headers:\n%s", out)
 		}
 	})
 

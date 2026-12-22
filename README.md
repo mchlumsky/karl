@@ -177,7 +177,7 @@ three ways, in order of precedence:
 | Level   | Shows                                              |
 |---------|----------------------------------------------------|
 | `debug` | full request/response incl. headers (sensitive values masked) |
-| `info`  | status line + body summary (default)               |
+| `info`  | status line + response body contents (default)     |
 | `warn`  | non-fatal warnings                                 |
 | `error` | fatal errors only                                   |
 

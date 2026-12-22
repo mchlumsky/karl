@@ -204,9 +204,9 @@ func logRequest(req *http.Request, body []byte, sensitive map[string]bool) {
 	}
 }
 
-// logResponse writes the response status line at info level (plus a body
-// summary); at debug level it also logs the response headers and the full
-// body. Headers named in the sensitive map have their values masked.
+// logResponse writes the response status line and the response body contents
+// at info level; at debug level it also logs the response headers. Headers
+// named in the sensitive map have their values masked.
 func logResponse(resp *http.Response, body []byte, sensitive map[string]bool) {
 	if logging.Enabled(logging.LevelDebug) {
 		logging.Debugf("<-- %s\n", resp.Status)
@@ -219,7 +219,7 @@ func logResponse(resp *http.Response, body []byte, sensitive map[string]bool) {
 	if logging.Enabled(logging.LevelInfo) {
 		logging.Infof("Status: %s\n", resp.Status)
 		if len(body) > 0 {
-			logging.Infof("Body: %d bytes\n", len(body))
+			logging.Infof("Body: %s\n", body)
 		}
 	}
 }
