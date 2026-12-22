@@ -46,7 +46,7 @@ spec and can be overridden by the configuration's baseURL field or the
 KARL_BASE_URL environment variable.
 
 See the README for the full reference: configuration file, multiple APIs, injected
-headers, logging, and environment variables.`,
+headers, logging, output, and environment variables.`,
 		Example: `  # Query, header, and cookie parameters become prefixed flags
   karl get-pets --q-limit 10 --h-accept application/json --c-session abc123
 
@@ -100,6 +100,19 @@ headers, logging, and environment variables.`,
 	_ = rootCmd.RegisterFlagCompletionFunc("log-level", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return logLevelCompletions(toComplete), cobra.ShellCompDirectiveNoFileComp
 	})
+
+	// The --output flag chooses the format of the response body karl writes
+	// to stdout: "default" leaves stdout untouched (diagnostics go to stderr
+	// according to the log level); "json" writes the response body to stdout
+	// so it can be piped into other tools. The flag is only known after cobra
+	// parses the command line, so it is applied in PersistentPreRunE, before
+	// any generated command runs.
+	rootCmd.PersistentFlags().String("output", httpclient.OutputDefault, "output format: default, json")
+	// Complete --output values with the supported format names.
+	_ = rootCmd.RegisterFlagCompletionFunc("output", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return outputFormatCompletions(toComplete), cobra.ShellCompDirectiveNoFileComp
+	})
+
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		flagValue, _ := rootCmd.PersistentFlags().GetString("log-level")
 		lvl, err := resolveLogLevel(flagValue, cfg.LogLevel)
@@ -107,6 +120,10 @@ headers, logging, and environment variables.`,
 			return err
 		}
 		logging.SetLevel(lvl)
+		outputFormat, _ := rootCmd.PersistentFlags().GetString("output")
+		if err := httpclient.SetOutputFormat(outputFormat); err != nil {
+			return err
+		}
 		return nil
 	}
 
@@ -227,6 +244,18 @@ func apiNameCompletions(cfg *config.Config, toComplete string) []string {
 func logLevelCompletions(toComplete string) []string {
 	var names []string
 	for _, name := range logging.LevelNames() {
+		if strings.HasPrefix(name, toComplete) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// outputFormatCompletions returns the supported output format names that start
+// with toComplete, for shell completion of the --output flag.
+func outputFormatCompletions(toComplete string) []string {
+	var names []string
+	for _, name := range httpclient.OutputFormats() {
 		if strings.HasPrefix(name, toComplete) {
 			names = append(names, name)
 		}

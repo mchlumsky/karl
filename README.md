@@ -181,6 +181,20 @@ three ways, in order of precedence:
 | `warn`  | non-fatal warnings                                 |
 | `error` | fatal errors only                                   |
 
+## Output
+
+The `--output` flag determines the format karl uses for the response body it
+writes to stdout:
+
+| Value     | Behavior                                                                    |
+|-----------|-----------------------------------------------------------------------------|
+| `default` | nothing on stdout; diagnostics go to stderr per the log level (the default) |
+| `json`    | the response body is written to stdout so it can be piped into other tools  |
+
+`--output json` is meant for pipelines, e.g.
+`karl --output json list-books | jq .`. Diagnostics on stderr are unaffected
+by the flag and remain controlled by the log level.
+
 ## Environment variables
 
 | Variable          | Purpose                                                        |
@@ -195,7 +209,8 @@ three ways, in order of precedence:
 ## Shell completion
 
 karl provides shell completion for subcommands, flags, and flag values (`--api`
-and `--log-level` are completed from the configuration):
+and `--log-level` are completed from the configuration, and `--output` from the
+supported format names):
 
 ```sh
 karl completion bash > /etc/bash_completion.d/karl

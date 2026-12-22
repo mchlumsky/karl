@@ -215,6 +215,33 @@ func TestLogLevelCompletions(t *testing.T) {
 	}
 }
 
+func TestOutputFormatCompletions(t *testing.T) {
+	tests := []struct {
+		name       string
+		toComplete string
+		want       []string
+	}{
+		{name: "empty prefix lists every format", toComplete: "", want: []string{"default", "json"}},
+		{name: "prefix filters", toComplete: "j", want: []string{"json"}},
+		{name: "prefix filters d", toComplete: "d", want: []string{"default"}},
+		{name: "no match", toComplete: "zzz", want: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := outputFormatCompletions(tt.toComplete)
+			if len(got) != len(tt.want) {
+				t.Fatalf("outputFormatCompletions(%q) = %v, want %v", tt.toComplete, got, tt.want)
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Errorf("outputFormatCompletions(%q)[%d] = %q, want %q", tt.toComplete, i, got[i], tt.want[i])
+				}
+			}
+		})
+	}
+}
+
 func TestIsShellCompletionRequest(t *testing.T) {
 	tests := []struct {
 		name string

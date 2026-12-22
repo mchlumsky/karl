@@ -2,6 +2,7 @@ package httpclient
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -337,4 +338,86 @@ func TestPerformRequestMasksSensitiveHeaders(t *testing.T) {
 	if gotAPIKey != "sk-***" {
 		t.Errorf("server received X-Api-Key = %q, want the real value", gotAPIKey)
 	}
+}
+
+// captureStdout runs fn with os.Stdout redirected to a pipe and returns what
+// fn wrote to stdout.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	orig := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	os.Stdout = w
+	fn()
+	_ = w.Close()
+	os.Stdout = orig
+	out, err := io.ReadAll(r)
+	_ = r.Close()
+	if err != nil {
+		t.Fatalf("reading captured stdout: %v", err)
+	}
+	return string(out)
+}
+
+func TestSetOutputFormat(t *testing.T) {
+	t.Cleanup(func() { _ = SetOutputFormat(OutputDefault) })
+
+	// An empty name counts as unset and selects the default format; the other
+	// accepted names are matched case-insensitively and ignore surrounding
+	// whitespace.
+	for _, name := range []string{"", "default", "json", "JSON", " Default "} {
+		if err := SetOutputFormat(name); err != nil {
+			t.Errorf("SetOutputFormat(%q) returned error: %v", name, err)
+		}
+	}
+	for _, name := range []string{"yaml", "xml", "bogus"} {
+		err := SetOutputFormat(name)
+		if err == nil {
+			t.Errorf("SetOutputFormat(%q) returned nil error", name)
+			continue
+		}
+		if !strings.Contains(err.Error(), "default, json") {
+			t.Errorf("SetOutputFormat(%q) error %q does not name the supported formats", name, err)
+		}
+	}
+}
+
+func TestPerformRequestOutputFormat(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"hello":"world"}`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { _ = SetOutputFormat(OutputDefault) })
+
+	t.Run("default format writes nothing to stdout", func(t *testing.T) {
+		if err := SetOutputFormat(OutputDefault); err != nil {
+			t.Fatalf("SetOutputFormat failed: %v", err)
+		}
+		out := captureStdout(t, func() {
+			if err := PerformRequest(http.MethodGet, srv.URL+"/books", nil, nil, nil, nil, nil, ""); err != nil {
+				t.Errorf("PerformRequest failed: %v", err)
+			}
+		})
+		if out != "" {
+			t.Errorf("default format wrote %q to stdout, want nothing", out)
+		}
+	})
+
+	t.Run("json format writes the response body to stdout", func(t *testing.T) {
+		if err := SetOutputFormat(OutputJSON); err != nil {
+			t.Fatalf("SetOutputFormat failed: %v", err)
+		}
+		out := captureStdout(t, func() {
+			if err := PerformRequest(http.MethodGet, srv.URL+"/books", nil, nil, nil, nil, nil, ""); err != nil {
+				t.Errorf("PerformRequest failed: %v", err)
+			}
+		})
+		if out != "{\"hello\":\"world\"}\n" {
+			t.Errorf("json format wrote %q to stdout, want the response body", out)
+		}
+	})
 }

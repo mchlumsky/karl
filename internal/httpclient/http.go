@@ -87,11 +87,58 @@ func JoinURL(base, path string) string {
 // output. See the sensitive flag on inject rules (karl/internal/config).
 const maskedValue = "***"
 
+// Output format names accepted by the --output flag. OutputDefault preserves
+// karl's traditional behavior: diagnostics go to stderr according to the log
+// level and nothing is written to stdout. OutputJSON writes the response body
+// to stdout so it can be piped into other tools.
+const (
+	OutputDefault = "default"
+	OutputJSON    = "json"
+)
+
+// outputFormats lists the supported --output values in canonical order.
+var outputFormats = []string{OutputDefault, OutputJSON}
+
+// outputFormat is the format selected by the --output flag; see
+// SetOutputFormat.
+var outputFormat = OutputDefault
+
+// SetOutputFormat sets the format used for the response body karl writes to
+// stdout. The name is matched case-insensitively and surrounding whitespace is
+// ignored; an empty name selects OutputDefault. An error naming the supported
+// formats is returned for anything else.
+func SetOutputFormat(format string) error {
+	switch name := strings.ToLower(strings.TrimSpace(format)); name {
+	case "", OutputDefault:
+		outputFormat = OutputDefault
+	case OutputJSON:
+		outputFormat = OutputJSON
+	default:
+		return fmt.Errorf("unknown output format %q (supported: %s)", format, strings.Join(outputFormats, ", "))
+	}
+	return nil
+}
+
+// OutputFormats returns the supported --output format names.
+func OutputFormats() []string {
+	return append([]string(nil), outputFormats...)
+}
+
+// writeResponseBody writes the response body to stdout when the output format
+// is json. The default format leaves stdout untouched: diagnostics go to
+// stderr via the logging package.
+func writeResponseBody(body []byte) {
+	if outputFormat == OutputJSON && len(body) > 0 {
+		_, _ = fmt.Fprintln(os.Stdout, string(body))
+	}
+}
+
 // PerformRequest executes an HTTP request and prints the response. The body,
 // when non-empty, is sent as-is with the given Content-Type. The sensitive map
-// names the headers whose values must be masked in the diagnostic output. It
-// returns an error for transport failures and for non-2xx/3xx responses so the
-// CLI exits non-zero on failure.
+// names the headers whose values must be masked in the diagnostic output. When
+// the output format is json (see SetOutputFormat), the response body is also
+// written to stdout. It returns an error for transport failures and for
+// non-2xx/3xx responses so the CLI exits non-zero on failure.
 func PerformRequest(method, requestURL string, headers, query, cookies map[string]string, sensitive map[string]bool, body []byte, contentType string) error {
 	var bodyReader io.Reader
 	if len(body) > 0 {
@@ -142,6 +189,7 @@ func PerformRequest(method, requestURL string, headers, query, cookies map[strin
 	}
 
 	logResponse(resp, respBody, sensitive)
+	writeResponseBody(respBody)
 
 	if resp.StatusCode >= http.StatusBadRequest {
 		return fmt.Errorf("server responded with %s", resp.Status)
