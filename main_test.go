@@ -491,8 +491,9 @@ func TestLoadSpecDocRemoteSpec(t *testing.T) {
 		// The inject command runs only for the fetch, not for the cache hit.
 		injects := filepath.Join(t.TempDir(), "injects")
 		api := &config.API{
-			Name: "remote",
-			Spec: srv.URL + "/openapi.yaml",
+			Name:     "remote",
+			Spec:     srv.URL + "/openapi.yaml",
+			CacheTTL: time.Hour,
 			Inject: []config.InjectRule{{
 				Command: []string{"sh", "-c", fmt.Sprintf("echo inject >> %q; echo 'Bearer t'", injects)},
 				Name:    "Authorization",
@@ -529,7 +530,7 @@ func TestLoadSpecDocRemoteSpec(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 
-		api := &config.API{Name: "remote", Spec: srv.URL + "/openapi.yaml"}
+		api := &config.API{Name: "remote", Spec: srv.URL + "/openapi.yaml", CacheTTL: time.Hour}
 		if _, err := loadSpecDoc(context.Background(), api.Spec, api); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -542,7 +543,7 @@ func TestLoadSpecDocRemoteSpec(t *testing.T) {
 		if err != nil {
 			t.Fatalf("resolving the cache path: %v", err)
 		}
-		past := time.Now().Add(-2 * cache.TTL)
+		past := time.Now().Add(-2 * time.Hour)
 		if err := os.Chtimes(p, past, past); err != nil {
 			t.Fatalf("aging the cache entry: %v", err)
 		}

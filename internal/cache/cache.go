@@ -1,7 +1,8 @@
 // Package cache stores karl's cached resources — remote specifications — on
 // disk under the XDG cache directory (see the XDG base directory
 // specification). Entries are keyed by resource URL and are considered fresh
-// for a hardcoded TTL (see TTL): karl reuses a fresh entry instead of
+// for the TTL supplied by the caller (an API's cacheTTL, defaulting to 3600
+// seconds; see karl/internal/config): karl reuses a fresh entry instead of
 // fetching the resource again.
 //
 // Windows is unsupported and ignored: the XDG base directories are a
@@ -26,11 +27,6 @@ const EnvXDGCacheHome = "XDG_CACHE_HOME"
 
 // CacheDir is the name of karl's directory within the XDG cache directory.
 const CacheDir = "karl"
-
-// TTL is how long a cache entry is considered fresh. It is hardcoded to 3600
-// seconds (one hour): a cached resource is reused for an hour after it was
-// stored, after which karl fetches it again.
-const TTL = 3600 * time.Second
 
 // Dir returns the directory holding karl's cache: $XDG_CACHE_HOME/karl when
 // XDG_CACHE_HOME is set, otherwise ~/.cache/karl (the XDG default). It
@@ -65,11 +61,11 @@ func fileName(key string) string {
 }
 
 // Get returns the cached bytes for key when a fresh cache entry exists — one
-// stored no more than TTL ago. It returns nil bytes (and a nil error) when
+// stored no more than ttl ago. It returns nil bytes (and a nil error) when
 // there is no fresh entry, including when the cache directory cannot be
 // located, in which case caching is simply unavailable. An error is returned
 // only when a fresh entry exists but cannot be read.
-func Get(key string) ([]byte, error) {
+func Get(key string, ttl time.Duration) ([]byte, error) {
 	p, err := Path(key)
 	if err != nil {
 		return nil, nil
@@ -78,7 +74,7 @@ func Get(key string) ([]byte, error) {
 	if err != nil {
 		return nil, nil
 	}
-	if time.Since(info.ModTime()) >= TTL {
+	if time.Since(info.ModTime()) >= ttl {
 		return nil, nil
 	}
 	data, err := os.ReadFile(p)

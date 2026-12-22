@@ -20,7 +20,8 @@
 // file being used, and absolute paths are used unchanged. A spec declared as an
 // http or https URL is fetched over HTTP when karl generates commands, with the
 // API's inject rules applied as request headers on that fetch; the fetched
-// specification is cached under the XDG cache directory for one hour (see
+// specification is cached under the XDG cache directory for the API's cacheTTL
+// (a Go duration string such as 1h; default one hour; see
 // karl/internal/cache).
 //
 // Each apis entry may also declare a baseURL that overrides the base URL the
@@ -111,6 +112,11 @@ const (
 	// take when the configuration file does not set httpTimeout.
 	DefaultHTTPTimeout = 30 * time.Second
 
+	// DefaultCacheTTL is how long a fetched remote specification is
+	// considered fresh in the cache when the API entry does not set
+	// cacheTTL: 3600 seconds (one hour).
+	DefaultCacheTTL = 3600 * time.Second
+
 	// DefaultLogLevel is the log level applied when neither the configuration
 	// file, nor the KARL_LOG_LEVEL environment variable, nor the --log-level
 	// flag sets one. The level names are defined by karl/internal/logging.
@@ -152,9 +158,15 @@ type API struct {
 	// configuration file. A URL spec is kept as declared and fetched over
 	// HTTP when karl generates commands; the API's inject rules are applied
 	// as request headers on that fetch, and the fetched specification is
-	// cached under the XDG cache directory for one hour (see
-	// karl/internal/cache).
+	// cached under the XDG cache directory for the API's CacheTTL (default
+	// one hour; see karl/internal/cache).
 	Spec string `mapstructure:"spec"`
+	// CacheTTL is how long the API's fetched remote specification is
+	// considered fresh in the cache (see karl/internal/cache). It is
+	// optional; when absent it defaults to DefaultCacheTTL (3600 seconds,
+	// one hour). It is expressed as a Go duration string (e.g. 1h30m) and
+	// only affects API specs declared as http/https URLs.
+	CacheTTL time.Duration `mapstructure:"cacheTTL"`
 	// BaseURL overrides the base URL the API's specification derives from
 	// its servers (OpenAPI 3.x) or host/basePath/schemes (Swagger 2.0).
 	// It is optional; when empty, the spec's own base URL is used. The
@@ -350,7 +362,7 @@ func validate(cfg *Config, v *viper.Viper, path string) error {
 		cfg.LogLevel = DefaultLogLevel
 	}
 
-	if err := validateAPIs(cfg, path); err != nil {
+	if err := validateAPIs(cfg, v, path); err != nil {
 		return err
 	}
 	return nil
@@ -361,10 +373,11 @@ func validate(cfg *Config, v *viper.Viper, path string) error {
 // (relative paths are resolved against the directory holding the configuration
 // file and must name an existing file) or an http/https URL, which is kept as
 // declared and fetched over HTTP when karl generates commands. Any other URL
-// scheme is rejected. A declared baseURL is validated as an absolute URL; an
-// absent one simply means no override. Each entry's inject list is validated
-// by validateInjectRules.
-func validateAPIs(cfg *Config, path string) error {
+// scheme is rejected. A declared cacheTTL must be a non-negative duration
+// string; an absent one defaults to DefaultCacheTTL. A declared baseURL is
+// validated as an absolute URL; an absent one simply means no override. Each
+// entry's inject list is validated by validateInjectRules.
+func validateAPIs(cfg *Config, v *viper.Viper, path string) error {
 	dir := filepath.Dir(path)
 	for i := range cfg.APIs {
 		api := &cfg.APIs[i]
@@ -390,6 +403,29 @@ func validateAPIs(cfg *Config, path string) error {
 			}
 		}
 		api.Spec = spec
+
+		// cacheTTL bounds how long the API's fetched remote specification
+		// stays fresh in the cache. Validate the raw value the way
+		// httpTimeout is validated: it must be a duration string, never a
+		// bare number (which mapstructure would silently read as
+		// nanoseconds).
+		ttlKey := fmt.Sprintf("apis.%d.cachettl", i)
+		if v.IsSet(ttlKey) {
+			raw, ok := v.Get(ttlKey).(string)
+			if !ok {
+				return fmt.Errorf("apis[%d] (%s) in %s must declare cacheTTL as a duration string such as %q", i, api.Name, path, DefaultCacheTTL)
+			}
+			d, err := time.ParseDuration(strings.TrimSpace(raw))
+			if err != nil {
+				return fmt.Errorf("invalid cacheTTL %q in apis[%d] (%s) of %s: %w", raw, i, api.Name, path, err)
+			}
+			if d < 0 {
+				return fmt.Errorf("cacheTTL in apis[%d] (%s) of %s must not be negative", i, api.Name, path)
+			}
+			api.CacheTTL = d
+		} else {
+			api.CacheTTL = DefaultCacheTTL
+		}
 
 		baseURL, err := validateBaseURL(api.BaseURL)
 		if err != nil {

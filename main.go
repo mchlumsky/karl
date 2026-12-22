@@ -322,12 +322,12 @@ func addSpecCommands(cmd *cobra.Command, cfg *config.Config, apiName string) {
 // loadSpecDoc loads the API specification. When the configuration's spec field
 // names an http/https URL, the specification is fetched over HTTP with the API's
 // inject rules applied as request headers (see karl/internal/inject) and cached
-// under the XDG cache directory (see karl/internal/cache): a fresh cached entry
-// is reused instead of fetching again. Otherwise the specification is read from
-// the filesystem path.
+// under the XDG cache directory for the API's CacheTTL (see
+// karl/internal/cache): a fresh cached entry is reused instead of fetching
+// again. Otherwise the specification is read from the filesystem path.
 func loadSpecDoc(ctx context.Context, source string, api *config.API) (spec.SpecDoc, error) {
 	if api != nil && config.IsRemoteSpec(source) {
-		data, err := cache.Get(source)
+		data, err := cache.Get(source, api.CacheTTL)
 		if err != nil {
 			logging.Warnf("failed to read the cached spec: %v", err)
 		}

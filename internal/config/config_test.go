@@ -504,6 +504,59 @@ func TestLoadAPIs(t *testing.T) {
 	})
 }
 
+func TestLoadCacheTTL(t *testing.T) {
+	tests := []struct {
+		name  string
+		entry string // the cacheTTL line of the API entry; empty means absent
+		want  time.Duration
+	}{
+		{name: "absent defaults to one hour", entry: "", want: DefaultCacheTTL},
+		{name: "explicit hours", entry: "cacheTTL: 1h30m", want: 90 * time.Minute},
+		{name: "explicit seconds", entry: "cacheTTL: 45s", want: 45 * time.Second},
+		{name: "zero disables caching", entry: "cacheTTL: 0s", want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := isolate(t)
+			content := "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: https://api.example.com/openapi.yaml\n"
+			if tt.entry != "" {
+				content += "    " + tt.entry + "\n"
+			}
+			writeFile(t, filepath.Join(dir, ProjectConfigFile), content)
+
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(cfg.APIs) != 1 {
+				t.Fatalf("len(APIs) = %d, want 1", len(cfg.APIs))
+			}
+			if cfg.APIs[0].CacheTTL != tt.want {
+				t.Errorf("CacheTTL = %v, want %v", cfg.APIs[0].CacheTTL, tt.want)
+			}
+		})
+	}
+
+	t.Run("each entry is defaulted independently", func(t *testing.T) {
+		dir := isolate(t)
+		writeFile(t, filepath.Join(dir, ProjectConfigFile), "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: https://api.example.com/openapi.yaml\n    cacheTTL: 10m\n  - name: other\n    spec: https://other.example.com/openapi.yaml\n")
+
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(cfg.APIs) != 2 {
+			t.Fatalf("len(APIs) = %d, want 2", len(cfg.APIs))
+		}
+		if cfg.APIs[0].CacheTTL != 10*time.Minute {
+			t.Errorf("APIs[0].CacheTTL = %v, want 10m", cfg.APIs[0].CacheTTL)
+		}
+		if cfg.APIs[1].CacheTTL != DefaultCacheTTL {
+			t.Errorf("APIs[1].CacheTTL = %v, want %v", cfg.APIs[1].CacheTTL, DefaultCacheTTL)
+		}
+	})
+}
+
 func TestLoadInject(t *testing.T) {
 	spec := "openapi: 3.0.0\ninfo:\n  title: t\n"
 
@@ -637,6 +690,24 @@ func TestLoadRejectsBadAPIs(t *testing.T) {
 			content:     "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    baseURL: \"https://\"\n",
 			setupSpecs:  true,
 			wantErrPart: "invalid baseURL",
+		},
+		{
+			name:        "negative cacheTTL",
+			content:     "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    cacheTTL: -5s\n",
+			setupSpecs:  true,
+			wantErrPart: "must not be negative",
+		},
+		{
+			name:        "non-string cacheTTL",
+			content:     "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    cacheTTL: 3600\n",
+			setupSpecs:  true,
+			wantErrPart: "duration string",
+		},
+		{
+			name:        "malformed cacheTTL",
+			content:     "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    cacheTTL: abc\n",
+			setupSpecs:  true,
+			wantErrPart: "invalid duration",
 		},
 		{
 			name:        "API entry is not a map",

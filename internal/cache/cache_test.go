@@ -54,7 +54,7 @@ func TestGetPutRoundTrip(t *testing.T) {
 		t.Fatalf("Put: %v", err)
 	}
 
-	got, err := Get(key)
+	got, err := Get(key, time.Hour)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestGetPutRoundTrip(t *testing.T) {
 	}
 
 	// A key that was never stored is a miss, not an error.
-	got, err = Get("https://example.com/other.yaml")
+	got, err = Get("https://example.com/other.yaml", time.Hour)
 	if err != nil {
 		t.Fatalf("Get for an unknown key: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestGetPutRoundTrip(t *testing.T) {
 	if err := Put(key, []byte("updated")); err != nil {
 		t.Fatalf("Put (replace): %v", err)
 	}
-	got, err = Get(key)
+	got, err = Get(key, time.Hour)
 	if err != nil {
 		t.Fatalf("Get after replace: %v", err)
 	}
@@ -91,12 +91,43 @@ func TestPutCreatesCacheDirectory(t *testing.T) {
 	if err := Put("https://example.com/openapi.yaml", []byte("data")); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	got, err := Get("https://example.com/openapi.yaml")
+	got, err := Get("https://example.com/openapi.yaml", time.Hour)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if string(got) != "data" {
 		t.Errorf("Get() = %q, want %q", got, "data")
+	}
+}
+
+func TestGetUsesSuppliedTTL(t *testing.T) {
+	t.Setenv(EnvXDGCacheHome, t.TempDir())
+
+	key := "https://example.com/openapi.yaml"
+	if err := Put(key, []byte("data")); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	// Age the entry two hours into the past.
+	p, err := Path(key)
+	if err != nil {
+		t.Fatalf("Path: %v", err)
+	}
+	past := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(p, past, past); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+
+	// A TTL shorter than the entry's age reports a miss; a longer one does not.
+	if got, err := Get(key, time.Hour); err != nil || got != nil {
+		t.Errorf("Get with a short TTL = %q, %v; want nil, nil", got, err)
+	}
+	got, err := Get(key, 3*time.Hour)
+	if err != nil {
+		t.Fatalf("Get with a long TTL: %v", err)
+	}
+	if string(got) != "data" {
+		t.Errorf("Get with a long TTL = %q, want %q", got, "data")
 	}
 }
 
@@ -113,12 +144,12 @@ func TestGetReturnsNilWhenEntryIsStale(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Path: %v", err)
 	}
-	past := time.Now().Add(-2 * TTL)
+	past := time.Now().Add(-2 * time.Hour)
 	if err := os.Chtimes(p, past, past); err != nil {
 		t.Fatalf("Chtimes: %v", err)
 	}
 
-	got, err := Get(key)
+	got, err := Get(key, time.Hour)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -133,7 +164,7 @@ func TestGetReturnsNilWhenCacheDirectoryIsUnusable(t *testing.T) {
 	t.Setenv(EnvXDGCacheHome, "")
 	t.Setenv("HOME", "")
 
-	got, err := Get("https://example.com/openapi.yaml")
+	got, err := Get("https://example.com/openapi.yaml", time.Hour)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}

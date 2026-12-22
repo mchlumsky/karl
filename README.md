@@ -88,6 +88,7 @@ apis:                   # optional list of APIs (see below)
   - name: petstore
     spec: ./openapi.yaml
     baseURL: https://api.example.com/v1
+    cacheTTL: 1h         # how long a fetched remote spec stays cached (optional, default 3600s)
     inject:
       - command: aws secretsmanager get-secret-value --secret-id prod --query SecretString --output text
         into: header
@@ -99,8 +100,9 @@ apis:                   # optional list of APIs (see below)
 - `logLevel` sets the default log level (see [Logging](#logging)).
 - Each `apis` entry declares one API: a `name`, a `spec` (a filesystem path,
   or an `http`/`https` URL; relative paths resolve against the directory of the
-  configuration file), an optional `baseURL` override, and an optional
-  `inject` list.
+  configuration file), an optional `baseURL` override, an optional `cacheTTL`
+  (a Go duration string such as `1h30m`, bounding how long a fetched remote
+  spec stays cached; default 3600s), and an optional `inject` list.
 
 ## Multiple APIs
 
@@ -164,8 +166,9 @@ apis:
 - When an API's `spec` is an `http`/`https` URL, karl fetches the
   specification over HTTP, applying the API's `inject` rules as request
   headers on that fetch, and caches the response under the XDG cache
-  directory (`$XDG_CACHE_HOME/karl`, defaulting to `~/.cache/karl`) for one
-  hour (3600 seconds); while the cached entry is fresh, no fetch occurs.
+  directory (`$XDG_CACHE_HOME/karl`, defaulting to `~/.cache/karl`) for the
+  API's `cacheTTL` (default 3600 seconds); while the cached entry is fresh,
+  no fetch occurs.
 
 ## Logging
 
