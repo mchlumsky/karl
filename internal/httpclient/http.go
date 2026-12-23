@@ -139,7 +139,7 @@ func writeResponseBody(respBody []byte) {
 		if err != nil {
 			// The body is not parseable as YAML; write it verbatim so no
 			// response data is lost.
-			logging.Warnf("warning: could not convert the response body to YAML (%v); writing it verbatim\n", err)
+			logging.Printf("warning: could not convert the response body to YAML (%v); writing it verbatim\n", err)
 			_, _ = fmt.Fprintln(os.Stdout, string(respBody))
 			return
 		}
@@ -250,40 +250,34 @@ func FetchResource(requestURL string, headers, cookies map[string]string, sensit
 	return body, resp.Header.Get("Content-Type"), nil
 }
 
-// logRequest writes the outgoing request to the log at debug level: the
-// request line, all headers, cookies, and the body. Headers named in the
-// sensitive map have their values masked.
+// logRequest writes the outgoing request to the log when verbose mode is
+// enabled: the request line, all headers, cookies, and the body. Headers named
+// in the sensitive map have their values masked.
 func logRequest(req *http.Request, body []byte, sensitive map[string]bool) {
-	if !logging.Enabled(logging.LevelDebug) {
+	if !logging.Verbose() {
 		return
 	}
-	logging.Debugf("--> %s %s\n", req.Method, req.URL)
+	logging.Printf("--> %s %s\n", req.Method, req.URL)
 	logHeaders("-->", req.Header, sensitive)
 	for _, c := range req.Cookies() {
-		logging.Debugf("--> Cookie: %s=%s\n", c.Name, c.Value)
+		logging.Printf("--> Cookie: %s=%s\n", c.Name, c.Value)
 	}
 	if len(body) > 0 {
-		logging.Debugf("--> Body: %s\n", body)
+		logging.Printf("--> Body: %s\n", body)
 	}
 }
 
-// logResponse writes the response status line and the response body contents
-// at info level; at debug level it also logs the response headers. Headers
-// named in the sensitive map have their values masked.
+// logResponse writes the response diagnostics to the log when verbose mode is
+// enabled: the status line, all headers, and the body contents. Headers named
+// in the sensitive map have their values masked.
 func logResponse(resp *http.Response, body []byte, sensitive map[string]bool) {
-	if logging.Enabled(logging.LevelDebug) {
-		logging.Debugf("<-- %s\n", resp.Status)
-		logHeaders("<--", resp.Header, sensitive)
-		if len(body) > 0 {
-			logging.Debugf("<-- Body: %s\n", body)
-		}
+	if !logging.Verbose() {
 		return
 	}
-	if logging.Enabled(logging.LevelInfo) {
-		logging.Infof("Status: %s\n", resp.Status)
-		if len(body) > 0 {
-			logging.Infof("Body: %s\n", body)
-		}
+	logging.Printf("<-- %s\n", resp.Status)
+	logHeaders("<--", resp.Header, sensitive)
+	if len(body) > 0 {
+		logging.Printf("<-- Body: %s\n", body)
 	}
 }
 
@@ -301,7 +295,7 @@ func logHeaders(arrow string, header http.Header, sensitive map[string]bool) {
 			if sensitive[name] {
 				value = maskedValue
 			}
-			logging.Debugf("%s %s: %s\n", arrow, name, value)
+			logging.Printf("%s %s: %s\n", arrow, name, value)
 		}
 	}
 }

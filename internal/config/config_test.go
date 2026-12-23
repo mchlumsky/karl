@@ -58,39 +58,6 @@ func TestLoadDefaultsWhenNoConfigFile(t *testing.T) {
 	if cfg.HTTPTimeout != 30*time.Second {
 		t.Errorf("HTTPTimeout = %v, want 30s", cfg.HTTPTimeout)
 	}
-	if cfg.LogLevel != DefaultLogLevel {
-		t.Errorf("LogLevel = %q, want %q", cfg.LogLevel, DefaultLogLevel)
-	}
-}
-
-func TestLoadLogLevel(t *testing.T) {
-	tests := []struct {
-		name    string
-		content string
-		want    string
-	}{
-		{name: "debug", content: "apiVersion: karl/v1alpha1\nkind: Config\nlogLevel: debug\n", want: "debug"},
-		{name: "info", content: "apiVersion: karl/v1alpha1\nkind: Config\nlogLevel: info\n", want: "info"},
-		{name: "warn", content: "apiVersion: karl/v1alpha1\nkind: Config\nlogLevel: warn\n", want: "warn"},
-		{name: "error", content: "apiVersion: karl/v1alpha1\nkind: Config\nlogLevel: error\n", want: "error"},
-		{name: "case-insensitive", content: "apiVersion: karl/v1alpha1\nkind: Config\nlogLevel: DEBUG\n", want: "debug"},
-		{name: "absent defaults to info", content: "apiVersion: karl/v1alpha1\nkind: Config\n", want: DefaultLogLevel},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := isolate(t)
-			writeFile(t, filepath.Join(dir, ProjectConfigFile), tt.content)
-
-			cfg, err := Load()
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if cfg.LogLevel != tt.want {
-				t.Errorf("LogLevel = %q, want %q", cfg.LogLevel, tt.want)
-			}
-		})
-	}
 }
 
 func TestLoadProjectLocalConfig(t *testing.T) {
@@ -268,7 +235,7 @@ func TestLoadRejectsBadConfig(t *testing.T) {
 		{
 			name:        "unknown field",
 			content:     "apiVersion: karl/v1alpha1\nkind: Config\nbogus: 1\n",
-			wantErrPart: `unknown field "bogus" in karl.yaml (supported fields: apiVersion, kind, httpTimeout, logLevel, apis)`,
+			wantErrPart: `unknown field "bogus" in karl.yaml (supported fields: apiVersion, kind, httpTimeout, apis)`,
 		},
 		{
 			name:        "multiple unknown fields",
@@ -301,14 +268,9 @@ func TestLoadRejectsBadConfig(t *testing.T) {
 			wantErrPart: "negative",
 		},
 		{
-			name:        "unknown logLevel",
-			content:     "apiVersion: karl/v1alpha1\nkind: Config\nlogLevel: verbose\n",
-			wantErrPart: "logLevel",
-		},
-		{
-			name:        "non-string logLevel",
-			content:     "apiVersion: karl/v1alpha1\nkind: Config\nlogLevel: 5\n",
-			wantErrPart: "logLevel",
+			name:        "removed logLevel key",
+			content:     "apiVersion: karl/v1alpha1\nkind: Config\nlogLevel: info\n",
+			wantErrPart: `unknown field "loglevel"`,
 		},
 		{
 			name:        "duplicate keys",

@@ -83,7 +83,6 @@ The configuration must declare `apiVersion` (`karl/v1alpha1`) and `kind`
 apiVersion: karl/v1alpha1
 kind: Config
 httpTimeout: 30s        # timeout for HTTP client operations (optional, default 30s)
-logLevel: info          # debug, info (default), warn, error (optional)
 apis:                   # optional list of APIs (see below)
   - name: petstore
     spec: ./openapi.yaml
@@ -97,7 +96,6 @@ apis:                   # optional list of APIs (see below)
 ```
 
 - `httpTimeout` bounds how long a single HTTP request may take (default 30s).
-- `logLevel` sets the default log level (see [Logging](#logging)).
 - Each `apis` entry declares one API: a `name`, a `spec` (a filesystem path,
   or an `http`/`https` URL; relative paths resolve against the directory of the
   configuration file), an optional `baseURL` override, an optional `cacheTTL`
@@ -160,7 +158,7 @@ apis:
 - A `command` declared as a YAML string runs through the shell (`sh -c`); a
   command declared as a list of arguments runs without a shell.
 - `sensitive: true` masks the header's value in karl's diagnostic output (e.g.
-  debug-level request logs).
+  `--verbose` request logs).
 - Explicit `--h-*` flags take precedence over injected header values.
 - Commands time out after 30 seconds.
 - When an API's `spec` is an `http`/`https` URL, karl fetches the
@@ -170,21 +168,13 @@ apis:
   API's `cacheTTL` (default 3600 seconds); while the cached entry is fresh,
   no fetch occurs.
 
-## Logging
+## Verbose output
 
-Diagnostics are written to stderr and filtered by log level, which can be set
-three ways, in order of precedence:
-
-1. The `--log-level` flag
-2. The `KARL_LOG_LEVEL` environment variable
-3. The `logLevel` key in the configuration file
-
-| Level   | Shows                                              |
-|---------|----------------------------------------------------|
-| `debug` | full request/response incl. headers (sensitive values masked) |
-| `info`  | status line + response body contents (default)     |
-| `warn`  | non-fatal warnings                                 |
-| `error` | fatal errors only                                   |
+By default karl writes only the response body to stdout and nothing to stderr.
+The `--verbose` flag turns on karl's diagnostics on stderr: the full
+request/response dump (including headers, with sensitive values masked), the
+`=== METHOD URL ===` banner that generated commands print, and non-fatal
+warnings.
 
 ## Output
 
@@ -198,7 +188,7 @@ the response body it writes to stdout:
 
 `--output-format json` and `--output-format yaml` are meant for pipelines,
 e.g. `karl --output-format json list-books | jq .`. Diagnostics on stderr are
-unaffected by the flag and remain controlled by the log level.
+unaffected by the flag and remain controlled by `--verbose`.
 
 ## Environment variables
 
@@ -207,7 +197,6 @@ unaffected by the flag and remain controlled by the log level.
 | `KARL_CONFIG`     | path to the configuration file to use                          |
 | `KARL_API`        | name of the API to generate commands from                      |
 | `KARL_BASE_URL`   | overrides the base URL derived from the spec and the config     |
-| `KARL_LOG_LEVEL`  | log level (see [Logging](#logging))                           |
 | `EDITOR`          | editor used to compose request bodies (falls back to `vi`)      |
 | `XDG_CONFIG_HOME` | locates the user-global configuration directory                 |
 | `XDG_CACHE_HOME`  | locates the user cache directory (cached remote specs)          |
@@ -215,8 +204,8 @@ unaffected by the flag and remain controlled by the log level.
 ## Shell completion
 
 karl provides shell completion for subcommands, flags, and flag values (`--api`
-and `--log-level` are completed from the configuration, and `--output-format`
-from the supported format names):
+is completed from the configuration, and `--output-format` from the supported
+format names):
 
 ```sh
 karl completion bash > /etc/bash_completion.d/karl

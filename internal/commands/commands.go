@@ -168,34 +168,34 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 						contentType = pi.Operation.Body.MediaType
 					}
 
-					logging.Infof("=== %s %s ===\n", pi.Method, fullURL)
+					logging.Printf("=== %s %s ===\n", pi.Method, fullURL)
 					return httpclient.PerformRequest(pi.Method, fullURL, headerFlags, queryFlags, cookieFlags, sensitive, bodyBytes, contentType)
 				}
 
-				logging.Infof("=== %s %s ===\n", pi.Method, requestPath)
-				logging.Infof("Operation: %s\n", pi.Operation.OperationID)
+				logging.Printf("=== %s %s ===\n", pi.Method, requestPath)
+				logging.Printf("Operation: %s\n", pi.Operation.OperationID)
 				if len(pi.Operation.Tags) > 0 {
-					logging.Infof("Tags: %s\n", strings.Join(pi.Operation.Tags, ", "))
+					logging.Printf("Tags: %s\n", strings.Join(pi.Operation.Tags, ", "))
 				}
-				logging.Infof("\n--- Headers ---\n")
+				logging.Printf("\n--- Headers ---\n")
 				for k, v := range headerFlags {
-					logging.Infof("  %s: %s\n", k, v)
+					logging.Printf("  %s: %s\n", k, v)
 				}
 				if len(cookieFlags) > 0 {
-					logging.Infof("\n--- Cookies ---\n")
+					logging.Printf("\n--- Cookies ---\n")
 					for k, v := range cookieFlags {
-						logging.Infof("  %s: %s\n", k, v)
+						logging.Printf("  %s: %s\n", k, v)
 					}
 				}
-				logging.Infof("\n--- Query Params ---\n")
+				logging.Printf("\n--- Query Params ---\n")
 				for k, v := range queryFlags {
-					logging.Infof("  %s: %s\n", k, v)
+					logging.Printf("  %s: %s\n", k, v)
 				}
 				if len(pathParams) > 0 {
-					logging.Infof("\n--- Path Parameters ---\n")
+					logging.Printf("\n--- Path Parameters ---\n")
 					for i, pp := range pathParams {
 						if i < len(args) {
-							logging.Infof("  %s: %s\n", pp.Name, args[i])
+							logging.Printf("  %s: %s\n", pp.Name, args[i])
 						}
 					}
 				}
@@ -301,7 +301,7 @@ func fetchEditBody(pi spec.PathItem, fullURL string, headerFlags, cookieFlags ma
 
 	prefill, responseContentType, err := httpclient.FetchResource(fullURL, headerFlags, cookieFlags, sensitive)
 	if err != nil {
-		logging.Warnf("warning: could not fetch current resource (%v)\n", err)
+		logging.Printf("warning: could not fetch current resource (%v)\n", err)
 		// Fall back to an example body generated from the spec, if the
 		// operation declares a request body.
 		if pi.Operation.Body != nil {

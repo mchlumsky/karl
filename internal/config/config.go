@@ -5,7 +5,6 @@
 //	apiVersion: karl/v1alpha1
 //	kind: Config
 //	httpTimeout: 30s
-//	logLevel: info
 //	apis:
 //	  - name: petstore
 //	    spec: ./swagger.json
@@ -49,10 +48,6 @@
 //
 // When no file is found, Default applies.
 //
-// The log level can also be set with the KARL_LOG_LEVEL environment variable
-// (see karl/internal/logging) or the --log-level command-line flag; both
-// override the logLevel key of the configuration file.
-//
 // When the configuration declares APIs, the one to generate commands from is
 // named by the --api command-line flag, or by the name karl was invoked
 // under when it matches a declared API (karl can be symlinked or hardlinked
@@ -72,8 +67,6 @@ import (
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/spf13/viper"
-
-	"karl/internal/logging"
 )
 
 const (
@@ -116,11 +109,6 @@ const (
 	// considered fresh in the cache when the API entry does not set
 	// cacheTTL: 3600 seconds (one hour).
 	DefaultCacheTTL = 3600 * time.Second
-
-	// DefaultLogLevel is the log level applied when neither the configuration
-	// file, nor the KARL_LOG_LEVEL environment variable, nor the --log-level
-	// flag sets one. The level names are defined by karl/internal/logging.
-	DefaultLogLevel = "info"
 )
 
 // supportedFields lists the field names accepted in the configuration file,
@@ -128,7 +116,7 @@ const (
 // reads, so comparisons use the lowercased form. Fields nested inside the
 // apis list are not enumerated here: viper reports only the top-level apis
 // key, and the nested entry shape is enforced by mapstructure decoding.
-var supportedFields = []string{"apiVersion", "kind", "httpTimeout", "logLevel", "apis"}
+var supportedFields = []string{"apiVersion", "kind", "httpTimeout", "apis"}
 
 // Config is karl's validated configuration.
 type Config struct {
@@ -138,9 +126,6 @@ type Config struct {
 	Kind string `mapstructure:"kind"`
 	// HTTPTimeout is the timeout applied to HTTP client operations.
 	HTTPTimeout time.Duration `mapstructure:"httpTimeout"`
-	// LogLevel is the log level for karl's diagnostics, normalized to lower
-	// case: one of debug, info, warn, or error.
-	LogLevel string `mapstructure:"logLevel"`
 	// APIs lists the APIs karl can generate commands from. It is optional;
 	// when non-empty, the first entry is the one used (see main). Each
 	// entry's Spec holds the resolved filesystem path of the API's
@@ -243,7 +228,6 @@ func Default() *Config {
 		APIVersion:  SupportedAPIVersion,
 		Kind:        SupportedKind,
 		HTTPTimeout: DefaultHTTPTimeout,
-		LogLevel:    DefaultLogLevel,
 	}
 }
 
@@ -284,7 +268,7 @@ func DiscoverPath() (string, error) {
 
 // LoadFile reads, parses, and strictly validates the configuration file at
 // path. Unknown fields, a missing or unknown apiVersion or kind, a malformed
-// httpTimeout, an unknown logLevel, and malformed apis entries are rejected.
+// httpTimeout, and malformed apis entries are rejected.
 // Relative api spec paths are resolved against the directory holding path.
 func LoadFile(path string) (*Config, error) {
 	v := viper.New()
@@ -314,8 +298,8 @@ func LoadFile(path string) (*Config, error) {
 
 // validate enforces the semantic constraints that struct decoding cannot
 // express: the accepted apiVersion and kind values, the httpTimeout duration,
-// the logLevel name, and the apis entries. It also applies the defaults for
-// httpTimeout and logLevel when the keys are absent.
+// and the apis entries. It also applies the default for httpTimeout when the
+// key is absent.
 func validate(cfg *Config, v *viper.Viper, path string) error {
 	switch {
 	case strings.TrimSpace(cfg.APIVersion) == "":
@@ -346,20 +330,6 @@ func validate(cfg *Config, v *viper.Viper, path string) error {
 		cfg.HTTPTimeout = d
 	} else {
 		cfg.HTTPTimeout = DefaultHTTPTimeout
-	}
-
-	if v.IsSet("logLevel") {
-		raw, ok := v.Get("logLevel").(string)
-		if !ok {
-			return fmt.Errorf("logLevel in %s must be one of %s", path, strings.Join(logging.LevelNames(), ", "))
-		}
-		name := strings.ToLower(strings.TrimSpace(raw))
-		if _, err := logging.ParseLevel(name); err != nil {
-			return fmt.Errorf("invalid logLevel in %s: %w", path, err)
-		}
-		cfg.LogLevel = name
-	} else {
-		cfg.LogLevel = DefaultLogLevel
 	}
 
 	if err := validateAPIs(cfg, v, path); err != nil {

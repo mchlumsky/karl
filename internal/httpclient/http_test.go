@@ -228,10 +228,9 @@ func TestResolveBaseURL(t *testing.T) {
 	})
 }
 
-// TestPerformRequestLogging verifies the log-level gating of the request and
-// response diagnostics: debug logs the full request/response including
-// headers, info logs the status line and the response body contents, and warn
-// logs nothing for a successful request.
+// TestPerformRequestLogging verifies the verbose gating of the request and
+// response diagnostics: with verbose mode off nothing is logged, with it on
+// the full request/response including headers is logged.
 func TestPerformRequestLogging(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -242,14 +241,25 @@ func TestPerformRequestLogging(t *testing.T) {
 
 	var buf bytes.Buffer
 	logging.SetOutput(&buf)
-	origLevel := logging.GetLevel()
+	origVerbose := logging.Verbose()
 	t.Cleanup(func() {
 		logging.SetOutput(os.Stderr)
-		logging.SetLevel(origLevel)
+		logging.SetVerbose(origVerbose)
 	})
 
-	t.Run("debug logs the full request and response", func(t *testing.T) {
-		logging.SetLevel(logging.LevelDebug)
+	t.Run("verbose off writes nothing", func(t *testing.T) {
+		logging.SetVerbose(false)
+		buf.Reset()
+		if err := PerformRequest(http.MethodGet, srv.URL+"/books", map[string]string{"X-Api-Key": "***"}, nil, nil, nil, nil, ""); err != nil {
+			t.Fatalf("PerformRequest failed: %v", err)
+		}
+		if buf.Len() != 0 {
+			t.Errorf("verbose mode off should suppress the request diagnostics, got:\n%s", buf.String())
+		}
+	})
+
+	t.Run("verbose on logs the full request and response", func(t *testing.T) {
+		logging.SetVerbose(true)
 		buf.Reset()
 		if err := PerformRequest(http.MethodGet, srv.URL+"/books", map[string]string{"X-Api-Key": "***"}, nil, nil, nil, nil, ""); err != nil {
 			t.Fatalf("PerformRequest failed: %v", err)
@@ -264,43 +274,14 @@ func TestPerformRequestLogging(t *testing.T) {
 			`{"hello":"world"}`,              // response body
 		} {
 			if !strings.Contains(out, want) {
-				t.Errorf("debug output missing %q:\n%s", want, out)
+				t.Errorf("verbose output missing %q:\n%s", want, out)
 			}
-		}
-	})
-
-	t.Run("info logs the status line and the response body contents", func(t *testing.T) {
-		logging.SetLevel(logging.LevelInfo)
-		buf.Reset()
-		if err := PerformRequest(http.MethodGet, srv.URL+"/books", map[string]string{"X-Api-Key": "***"}, nil, nil, nil, nil, ""); err != nil {
-			t.Fatalf("PerformRequest failed: %v", err)
-		}
-		out := buf.String()
-		if !strings.Contains(out, "Status: 200 OK") {
-			t.Errorf("info output missing the status line:\n%s", out)
-		}
-		if !strings.Contains(out, `Body: {"hello":"world"}`) {
-			t.Errorf("info output missing the response body contents:\n%s", out)
-		}
-		if strings.Contains(out, "X-Api-Key") || strings.Contains(out, "Content-Type") {
-			t.Errorf("info output should not include headers:\n%s", out)
-		}
-	})
-
-	t.Run("warn logs nothing for a successful request", func(t *testing.T) {
-		logging.SetLevel(logging.LevelWarn)
-		buf.Reset()
-		if err := PerformRequest(http.MethodGet, srv.URL+"/books", nil, nil, nil, nil, nil, ""); err != nil {
-			t.Fatalf("PerformRequest failed: %v", err)
-		}
-		if buf.Len() != 0 {
-			t.Errorf("warn level should suppress the request diagnostics, got:\n%s", buf.String())
 		}
 	})
 }
 
 // TestPerformRequestMasksSensitiveHeaders verifies that headers named in the
-// sensitive map have their values masked in the debug-level diagnostic output
+// sensitive map have their values masked in the verbose diagnostic output
 // (in both the request and response directions), while the request that is
 // actually sent carries the real values.
 func TestPerformRequestMasksSensitiveHeaders(t *testing.T) {
@@ -314,13 +295,13 @@ func TestPerformRequestMasksSensitiveHeaders(t *testing.T) {
 
 	var buf bytes.Buffer
 	logging.SetOutput(&buf)
-	origLevel := logging.GetLevel()
+	origVerbose := logging.Verbose()
 	t.Cleanup(func() {
 		logging.SetOutput(os.Stderr)
-		logging.SetLevel(origLevel)
+		logging.SetVerbose(origVerbose)
 	})
 
-	logging.SetLevel(logging.LevelDebug)
+	logging.SetVerbose(true)
 	buf.Reset()
 	err := PerformRequest(http.MethodGet, srv.URL+"/books",
 		map[string]string{"X-Api-Key": "sk-***"}, nil, nil,
@@ -330,10 +311,10 @@ func TestPerformRequestMasksSensitiveHeaders(t *testing.T) {
 	}
 	out := buf.String()
 	if !strings.Contains(out, "X-Api-Key: ***") {
-		t.Errorf("debug output should mask the sensitive header:\n%s", out)
+		t.Errorf("verbose output should mask the sensitive header:\n%s", out)
 	}
 	if strings.Contains(out, "sk-***") || strings.Contains(out, "server-echo") {
-		t.Errorf("debug output should not contain the sensitive values:\n%s", out)
+		t.Errorf("verbose output should not contain the sensitive values:\n%s", out)
 	}
 	if gotAPIKey != "sk-***" {
 		t.Errorf("server received X-Api-Key = %q, want the real value", gotAPIKey)

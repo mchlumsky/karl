@@ -1717,11 +1717,10 @@ func TestTransportFailureReturnsError(t *testing.T) {
 	}
 }
 
-// TestLogLevelGatesCommandOutput verifies that the log level gates the output
-// of generated commands: at warn level the "===" banner is suppressed while
-// non-fatal warnings (such as the PUT flow's failed pre-fetch) are still
-// logged; at info level the banner is logged.
-func TestLogLevelGatesCommandOutput(t *testing.T) {
+// TestVerboseGatesCommandOutput verifies that verbose mode gates the output of
+// generated commands: with it off nothing is logged, with it on the "===" banner
+// and non-fatal warnings (such as the PUT flow's failed pre-fetch) are logged.
+func TestVerboseGatesCommandOutput(t *testing.T) {
 	var rr requestRecorder
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -1736,38 +1735,38 @@ func TestLogLevelGatesCommandOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 	logging.SetOutput(&buf)
-	origLevel := logging.GetLevel()
+	origVerbose := logging.Verbose()
 	t.Cleanup(func() {
 		logging.SetOutput(os.Stderr)
-		logging.SetLevel(origLevel)
+		logging.SetVerbose(origVerbose)
 	})
 
 	cmds := loadFixture(t, "fixture-openapi-3.2/openapi.yaml")
 	cmd := findCmd(t, cmds, "update-weather-by-city-id")
 
-	t.Run("warn suppresses the banner but keeps warnings", func(t *testing.T) {
-		logging.SetLevel(logging.LevelWarn)
+	t.Run("verbose off suppresses everything", func(t *testing.T) {
+		logging.SetVerbose(false)
+		buf.Reset()
+		if err := runCommand(t, cmd, "berlin"); err != nil {
+			t.Fatalf("command failed: %v", err)
+		}
+		if out := buf.String(); out != "" {
+			t.Errorf("verbose mode off should suppress all diagnostics, got:\n%s", out)
+		}
+	})
+
+	t.Run("verbose on logs the banner and warnings", func(t *testing.T) {
+		logging.SetVerbose(true)
 		buf.Reset()
 		if err := runCommand(t, cmd, "berlin"); err != nil {
 			t.Fatalf("command failed: %v", err)
 		}
 		out := buf.String()
-		if strings.Contains(out, "===") {
-			t.Errorf("warn level should suppress the banner, got:\n%s", out)
+		if !strings.Contains(out, "=== PUT") {
+			t.Errorf("verbose output should include the banner, got:\n%s", out)
 		}
 		if !strings.Contains(out, "could not fetch current resource") {
-			t.Errorf("warn level should log the fetch-fallback warning, got:\n%s", out)
-		}
-	})
-
-	t.Run("info logs the banner", func(t *testing.T) {
-		logging.SetLevel(logging.LevelInfo)
-		buf.Reset()
-		if err := runCommand(t, cmd, "berlin"); err != nil {
-			t.Fatalf("command failed: %v", err)
-		}
-		if !strings.Contains(buf.String(), "=== PUT") {
-			t.Errorf("info level should log the banner, got:\n%s", buf.String())
+			t.Errorf("verbose output should include the fetch-fallback warning, got:\n%s", out)
 		}
 	})
 }
@@ -1886,7 +1885,7 @@ func TestInjectCommandFailureFailsRequest(t *testing.T) {
 }
 
 // TestSensitiveInjectHeaderMasked verifies that a rule declaring sensitive:
-// true masks the header value in karl's debug-level diagnostic output while
+// true masks the header value in karl's verbose diagnostic output while
 // the request that is actually sent carries the real value.
 func TestSensitiveInjectHeaderMasked(t *testing.T) {
 	var rr requestRecorder
@@ -1896,10 +1895,10 @@ func TestSensitiveInjectHeaderMasked(t *testing.T) {
 
 	var buf bytes.Buffer
 	logging.SetOutput(&buf)
-	origLevel := logging.GetLevel()
+	origVerbose := logging.Verbose()
 	t.Cleanup(func() {
 		logging.SetOutput(os.Stderr)
-		logging.SetLevel(origLevel)
+		logging.SetVerbose(origVerbose)
 	})
 
 	doc, err := spec.LoadSpec(context.Background(), filepath.Join("..", "..", "testdata", "fixture-openapi-3.0", "openapi.yaml"))
@@ -1922,17 +1921,17 @@ func TestSensitiveInjectHeaderMasked(t *testing.T) {
 	}
 	cmd := findCmd(t, cmds, "get-books-by-book-id")
 
-	logging.SetLevel(logging.LevelDebug)
+	logging.SetVerbose(true)
 	buf.Reset()
 	if err := runCommand(t, cmd, "abc"); err != nil {
 		t.Fatalf("command failed: %v", err)
 	}
 	out := buf.String()
 	if !strings.Contains(out, "Authorization: ***") {
-		t.Errorf("debug output should mask the sensitive header:\n%s", out)
+		t.Errorf("verbose output should mask the sensitive header:\n%s", out)
 	}
 	if strings.Contains(out, "secret-token") {
-		t.Errorf("debug output should not contain the sensitive value:\n%s", out)
+		t.Errorf("verbose output should not contain the sensitive value:\n%s", out)
 	}
 	if got := rr.last(t).headers.Get("Authorization"); got != "secret-token" {
 		t.Errorf("server received Authorization = %q, want the real value", got)
@@ -1940,7 +1939,7 @@ func TestSensitiveInjectHeaderMasked(t *testing.T) {
 }
 
 // TestNonSensitiveInjectHeaderNotMasked verifies that a rule without
-// sensitive leaves the header value visible in the debug output.
+// sensitive leaves the header value visible in the verbose output.
 func TestNonSensitiveInjectHeaderNotMasked(t *testing.T) {
 	var rr requestRecorder
 	srv := httptest.NewServer(rr.handler(http.StatusOK, ""))
@@ -1949,10 +1948,10 @@ func TestNonSensitiveInjectHeaderNotMasked(t *testing.T) {
 
 	var buf bytes.Buffer
 	logging.SetOutput(&buf)
-	origLevel := logging.GetLevel()
+	origVerbose := logging.Verbose()
 	t.Cleanup(func() {
 		logging.SetOutput(os.Stderr)
-		logging.SetLevel(origLevel)
+		logging.SetVerbose(origVerbose)
 	})
 
 	doc, err := spec.LoadSpec(context.Background(), filepath.Join("..", "..", "testdata", "fixture-openapi-3.0", "openapi.yaml"))
@@ -1974,13 +1973,13 @@ func TestNonSensitiveInjectHeaderNotMasked(t *testing.T) {
 	}
 	cmd := findCmd(t, cmds, "get-books-by-book-id")
 
-	logging.SetLevel(logging.LevelDebug)
+	logging.SetVerbose(true)
 	buf.Reset()
 	if err := runCommand(t, cmd, "abc"); err != nil {
 		t.Fatalf("command failed: %v", err)
 	}
 	out := buf.String()
 	if !strings.Contains(out, "Authorization: visible-token") {
-		t.Errorf("debug output should show the non-sensitive value:\n%s", out)
+		t.Errorf("verbose output should show the non-sensitive value:\n%s", out)
 	}
 }

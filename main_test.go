@@ -17,47 +17,6 @@ import (
 	"karl/internal/logging"
 )
 
-func TestResolveLogLevel(t *testing.T) {
-	tests := []struct {
-		name        string
-		flagValue   string
-		cfgLogLevel string
-		envValue    string // value set for KARL_LOG_LEVEL; empty means unset
-		want        logging.Level
-		wantErr     bool
-	}{
-		{name: "config value used when flag and env unset", flagValue: "", cfgLogLevel: "debug", want: logging.LevelDebug},
-		{name: "empty config value falls back to the default", flagValue: "", cfgLogLevel: "", want: logging.LevelInfo},
-		{name: "env overrides config", flagValue: "", cfgLogLevel: "error", envValue: "debug", want: logging.LevelDebug},
-		{name: "flag overrides env and config", flagValue: "warn", cfgLogLevel: "error", envValue: "debug", want: logging.LevelWarn},
-		{name: "flag only", flagValue: "error", cfgLogLevel: "", want: logging.LevelError},
-		{name: "empty flag falls back to env", flagValue: "", cfgLogLevel: "", envValue: "debug", want: logging.LevelDebug},
-		{name: "unknown env value is an error", flagValue: "", cfgLogLevel: "", envValue: "verbose", wantErr: true},
-		{name: "unknown flag value is an error", flagValue: "verbose", cfgLogLevel: "info", wantErr: true},
-		{name: "case-insensitive", flagValue: "DEBUG", cfgLogLevel: "", want: logging.LevelDebug},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(logging.EnvLogLevel, tt.envValue)
-
-			got, err := resolveLogLevel(tt.flagValue, tt.cfgLogLevel)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("resolveLogLevel(%q, %q) expected an error, got level %v", tt.flagValue, tt.cfgLogLevel, got)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("resolveLogLevel(%q, %q) unexpected error: %v", tt.flagValue, tt.cfgLogLevel, err)
-			}
-			if got != tt.want {
-				t.Errorf("resolveLogLevel(%q, %q) = %v, want %v", tt.flagValue, tt.cfgLogLevel, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestResolveAPIName(t *testing.T) {
 	declared := &config.Config{APIs: []config.API{
 		{Name: "petstore", Spec: "/specs/petstore.yaml"},
@@ -149,13 +108,39 @@ func TestPreparseFlagValue(t *testing.T) {
 		{name: "absent", args: []string{"get-pet", "1"}, want: ""},
 		{name: "empty joined value", args: []string{"--api="}, want: ""},
 		{name: "terminator hides the flag", args: []string{"--", "--api", "petstore"}, want: ""},
-		{name: "unrelated flags are skipped", args: []string{"--log-level", "debug", "--api", "petstore"}, want: "petstore"},
+		{name: "unrelated flags are skipped", args: []string{"--verbose", "--api", "petstore"}, want: "petstore"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := preparseFlagValue(tt.args, "api"); got != tt.want {
 				t.Errorf("preparseFlagValue(%v) = %q, want %q", tt.args, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPreparseBoolFlag(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{name: "present", args: []string{"--verbose"}, want: true},
+		{name: "present after a subcommand", args: []string{"get-pet", "--verbose"}, want: true},
+		{name: "joined true", args: []string{"--verbose=true"}, want: true},
+		{name: "joined false", args: []string{"--verbose=false"}, want: false},
+		{name: "absent", args: []string{"get-pet", "1"}, want: false},
+		{name: "last occurrence wins", args: []string{"--verbose=false", "--verbose"}, want: true},
+		{name: "terminator hides the flag", args: []string{"--", "--verbose"}, want: false},
+		{name: "invalid joined value is ignored", args: []string{"--verbose=maybe"}, want: false},
+		{name: "a value after the flag is not consumed", args: []string{"--verbose", "get-pet"}, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := preparseBoolFlag(tt.args, "verbose"); got != tt.want {
+				t.Errorf("preparseBoolFlag(%v) = %v, want %v", tt.args, got, tt.want)
 			}
 		})
 	}
@@ -186,32 +171,6 @@ func TestAPINameCompletions(t *testing.T) {
 			for i := range got {
 				if got[i] != tt.want[i] {
 					t.Errorf("apiNameCompletions(%q)[%d] = %q, want %q", tt.toComplete, i, got[i], tt.want[i])
-				}
-			}
-		})
-	}
-}
-
-func TestLogLevelCompletions(t *testing.T) {
-	tests := []struct {
-		name       string
-		toComplete string
-		want       []string
-	}{
-		{name: "empty prefix lists every level", toComplete: "", want: []string{"debug", "info", "warn", "error"}},
-		{name: "prefix filters", toComplete: "w", want: []string{"warn"}},
-		{name: "no match", toComplete: "zzz", want: nil},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := logLevelCompletions(tt.toComplete)
-			if len(got) != len(tt.want) {
-				t.Fatalf("logLevelCompletions(%q) = %v, want %v", tt.toComplete, got, tt.want)
-			}
-			for i := range got {
-				if got[i] != tt.want[i] {
-					t.Errorf("logLevelCompletions(%q)[%d] = %q, want %q", tt.toComplete, i, got[i], tt.want[i])
 				}
 			}
 		})

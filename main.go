@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -47,7 +48,7 @@ spec and can be overridden by the configuration's baseURL field or the
 KARL_BASE_URL environment variable.
 
 See the README for the full reference: configuration file, multiple APIs, injected
-headers, logging, output, and environment variables.`,
+headers, verbose diagnostics, output formats, and environment variables.`,
 		Example: `  # Query, header, and cookie parameters become prefixed flags
   karl get-pets --q-limit 10 --h-accept application/json --c-session abc123
 
@@ -66,8 +67,8 @@ headers, logging, output, and environment variables.`,
 		SilenceUsage: true,
 		// The root command has no operation of its own; running karl without a
 		// subcommand prints help. It is made runnable so that cobra runs the
-		// PersistentPreRunE hook (which validates --output-format and
-		// --log-level) for that invocation too: a non-runnable root returns
+		// PersistentPreRunE hook (which applies --verbose and validates
+		// --output-format) for that invocation too: a non-runnable root returns
 		// the help sentinel before any hook runs, which would silently
 		// swallow an invalid flag value. RunE prints the help itself and
 		// returns nil, preserving the exit status of a bare invocation.
@@ -85,42 +86,34 @@ headers, logging, output, and environment variables.`,
 	}
 	httpclient.SetTimeout(cfg.HTTPTimeout)
 
-	// Resolve the log level before building the command tree so that
+	// Resolve verbose mode before building the command tree so that
 	// diagnostics emitted while the spec is loaded (e.g. a remote spec
-	// fetch) are logged at the configured level. PersistentPreRunE resolves
-	// it again once cobra has parsed the command line.
-	if lvl, err := resolveLogLevel(preparseFlagValue(os.Args[1:], "log-level"), cfg.LogLevel); err == nil {
-		logging.SetLevel(lvl)
-	}
+	// fetch) respect the flag. PersistentPreRunE resolves it again once
+	// cobra has parsed the command line.
+	logging.SetVerbose(preparseBoolFlag(os.Args[1:], "verbose"))
 
 	// The --api flag chooses which of the APIs declared in the configuration
-	// generates the command tree. Unlike --log-level, its value must be known
-	// before the command tree is built, so it is read from the raw command
-	// line arguments here; cobra parses the flag again during Execute. The
-	// name karl was invoked under (when it matches a declared API) and the
-	// KARL_API environment variable are the fallbacks; the flag takes
-	// precedence.
+	// generates the command tree. Its value must be known before the command
+	// tree is built, so it is read from the raw command line arguments here;
+	// cobra parses the flag again during Execute. The name karl was invoked
+	// under (when it matches a declared API) and the KARL_API environment
+	// variable are the fallbacks; the flag takes precedence.
 	rootCmd.PersistentFlags().String("api", "", "name of the API to generate commands from, as declared in the configuration's apis list; overrides the KARL_API environment variable")
 	// Complete --api values with the API names declared in the configuration.
 	_ = rootCmd.RegisterFlagCompletionFunc("api", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return apiNameCompletions(cfg, toComplete), cobra.ShellCompDirectiveNoFileComp
 	})
 
-	// The log level is resolved from three sources, in order of precedence:
-	// the --log-level flag, the KARL_LOG_LEVEL environment variable, and the
-	// logLevel key in the configuration file. The flag is only known after
-	// cobra parses the command line, so the resolution happens in
+	// The --verbose flag controls whether karl writes diagnostics (the
+	// request/response dump and non-fatal warnings) to stderr. It is only
+	// known after cobra parses the command line, so it is applied in
 	// PersistentPreRunE, before any generated command runs.
-	rootCmd.PersistentFlags().String("log-level", "", "log level: debug, info (default), warn, error; overrides the KARL_LOG_LEVEL environment variable and the logLevel configuration key")
-	// Complete --log-level values with the supported level names.
-	_ = rootCmd.RegisterFlagCompletionFunc("log-level", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		return logLevelCompletions(toComplete), cobra.ShellCompDirectiveNoFileComp
-	})
+	rootCmd.PersistentFlags().Bool("verbose", false, "print diagnostics to stderr")
 
 	// The --output-format flag chooses the format of the response body karl
 	// writes to stdout: "json" writes the response body to stdout as-is so it
 	// can be piped into other tools; "yaml" converts it to YAML. Diagnostics
-	// go to stderr according to the log level. The flag is only known after
+	// go to stderr only when --verbose is set. The flag is only known after
 	// cobra parses the command line, so it is applied in PersistentPreRunE,
 	// before any generated command runs.
 	rootCmd.PersistentFlags().StringP("output-format", "F", httpclient.OutputYAML, "output format: json, yaml")
@@ -130,12 +123,8 @@ headers, logging, output, and environment variables.`,
 	})
 
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		flagValue, _ := rootCmd.PersistentFlags().GetString("log-level")
-		lvl, err := resolveLogLevel(flagValue, cfg.LogLevel)
-		if err != nil {
-			return err
-		}
-		logging.SetLevel(lvl)
+		verbose, _ := rootCmd.PersistentFlags().GetBool("verbose")
+		logging.SetVerbose(verbose)
 		outputFormat, _ := rootCmd.PersistentFlags().GetString("output-format")
 		if err := httpclient.SetOutputFormat(outputFormat); err != nil {
 			return err
@@ -158,25 +147,6 @@ headers, logging, output, and environment variables.`,
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}
-}
-
-// resolveLogLevel picks the effective log level from the three sources, in
-// order of precedence: the --log-level flag value, the KARL_LOG_LEVEL
-// environment variable, and the logLevel key from the configuration file. An
-// empty flag value or environment variable counts as unset; an empty config
-// value falls back to the default level.
-func resolveLogLevel(flagValue, cfgLogLevel string) (logging.Level, error) {
-	levelName := cfgLogLevel
-	if v := strings.TrimSpace(os.Getenv(logging.EnvLogLevel)); v != "" {
-		levelName = v
-	}
-	if v := strings.TrimSpace(flagValue); v != "" {
-		levelName = v
-	}
-	if strings.TrimSpace(levelName) == "" {
-		levelName = config.DefaultLogLevel
-	}
-	return logging.ParseLevel(levelName)
 }
 
 // resolveAPIName picks the name of the API to generate commands from. The
@@ -243,6 +213,30 @@ func preparseFlagValue(args []string, name string) string {
 	return value
 }
 
+// preparseBoolFlag scans the command-line arguments for the boolean flag
+// --name, accepting the "--name", "--name=true", and "--name=false" forms
+// that cobra accepts. It exists for the same reason as preparseFlagValue:
+// verbose mode must be resolved before the command tree is built. Scanning
+// stops at a "--" terminator, after which everything is positional. When the
+// flag appears more than once, the last occurrence wins, matching pflag.
+func preparseBoolFlag(args []string, name string) bool {
+	flag := "--" + name
+	value := false
+	for _, arg := range args {
+		switch {
+		case arg == "--":
+			return value
+		case arg == flag:
+			value = true
+		case strings.HasPrefix(arg, flag+"="):
+			if v, err := strconv.ParseBool(strings.TrimPrefix(arg, flag+"=")); err == nil {
+				value = v
+			}
+		}
+	}
+	return value
+}
+
 // apiNameCompletions returns the names of the APIs declared in cfg that
 // start with toComplete, for shell completion of the --api flag.
 func apiNameCompletions(cfg *config.Config, toComplete string) []string {
@@ -250,18 +244,6 @@ func apiNameCompletions(cfg *config.Config, toComplete string) []string {
 	for _, api := range cfg.APIs {
 		if strings.HasPrefix(api.Name, toComplete) {
 			names = append(names, api.Name)
-		}
-	}
-	return names
-}
-
-// logLevelCompletions returns the supported log level names that start with
-// toComplete, for shell completion of the --log-level flag.
-func logLevelCompletions(toComplete string) []string {
-	var names []string
-	for _, name := range logging.LevelNames() {
-		if strings.HasPrefix(name, toComplete) {
-			names = append(names, name)
 		}
 	}
 	return names
@@ -344,7 +326,7 @@ func loadSpecDoc(ctx context.Context, source string, api *config.API) (spec.Spec
 	if api != nil && config.IsRemoteSpec(source) {
 		data, err := cache.Get(source, api.CacheTTL)
 		if err != nil {
-			logging.Warnf("failed to read the cached spec: %v", err)
+			logging.Printf("failed to read the cached spec: %v", err)
 		}
 		if data == nil {
 			headers, err := inject.Values(ctx, api.Inject)
@@ -356,7 +338,7 @@ func loadSpecDoc(ctx context.Context, source string, api *config.API) (spec.Spec
 				return nil, err
 			}
 			if err := cache.Put(source, data); err != nil {
-				logging.Warnf("failed to cache the fetched spec: %v", err)
+				logging.Printf("failed to cache the fetched spec: %v", err)
 			}
 		}
 		return spec.ParseSpec(ctx, data)
