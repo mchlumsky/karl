@@ -4,11 +4,7 @@ karl is a command-line client whose commands are generated dynamically at runtim
 from an OpenAPI or Swagger specification. There is no code generation step, no
 client library to maintain, and nothing to keep in sync with the API. Declare
 your APIs in the configuration file and one subcommand per API operation
-appears:
-
-```
-$ karl get-pets --q-limit 10
-```
+appears.
 
 ## Installation
 
@@ -28,6 +24,32 @@ brew install karl
 ```
 
 The cask installs shell completions for bash, zsh, and fish alongside the binary.
+
+## Getting started
+
+Create a `karl.yaml` declaring the APIs you want. A `spec` can be a local
+file (resolved relative to the configuration file) or an `http`/`https` URL:
+
+```yaml
+apiVersion: karl/v1alpha1
+kind: Config
+apis:
+  - name: petstore            # local spec
+    spec: ./openapi.json
+  - name: github              # remote spec, fetched and cached over HTTPS
+    spec: https://raw.githubusercontent.com/github/rest-api-description/refs/heads/main/descriptions/ghes-3.23/ghes-3.23.json
+```
+
+One subcommand per operation appears, named after the operation's
+`operationId`:
+
+```sh
+karl --api petstore list-pets
+karl --api github repos-list-for-authenticated-user
+```
+
+See [Configuration](#configuration) for optional fields such as `baseURL`,
+`cacheTTL`, and `inject`.
 
 ## How it works
 
