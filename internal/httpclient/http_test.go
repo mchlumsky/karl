@@ -367,18 +367,18 @@ func TestSetOutputFormat(t *testing.T) {
 	// An empty name counts as unset and selects the default format; the other
 	// accepted names are matched case-insensitively and ignore surrounding
 	// whitespace.
-	for _, name := range []string{"", "default", "json", "JSON", " Default "} {
+	for _, name := range []string{"", "default", "json", "JSON", " Default ", "yaml", "YAML", " yaml "} {
 		if err := SetOutputFormat(name); err != nil {
 			t.Errorf("SetOutputFormat(%q) returned error: %v", name, err)
 		}
 	}
-	for _, name := range []string{"yaml", "xml", "bogus"} {
+	for _, name := range []string{"xml", "bogus"} {
 		err := SetOutputFormat(name)
 		if err == nil {
 			t.Errorf("SetOutputFormat(%q) returned nil error", name)
 			continue
 		}
-		if !strings.Contains(err.Error(), "default, json") {
+		if !strings.Contains(err.Error(), "default, json, yaml") {
 			t.Errorf("SetOutputFormat(%q) error %q does not name the supported formats", name, err)
 		}
 	}
@@ -418,6 +418,21 @@ func TestPerformRequestOutputFormat(t *testing.T) {
 		})
 		if out != "{\"hello\":\"world\"}\n" {
 			t.Errorf("json format wrote %q to stdout, want the response body", out)
+		}
+	})
+
+	t.Run("yaml format writes the response body as YAML to stdout", func(t *testing.T) {
+		if err := SetOutputFormat(OutputYAML); err != nil {
+			t.Fatalf("SetOutputFormat failed: %v", err)
+		}
+		out := captureStdout(t, func() {
+			if err := PerformRequest(http.MethodGet, srv.URL+"/books", nil, nil, nil, nil, nil, ""); err != nil {
+				t.Errorf("PerformRequest failed: %v", err)
+			}
+		})
+		// The JSON response body is converted to YAML.
+		if out != "hello: world\n" {
+			t.Errorf("yaml format wrote %q to stdout, want the response body as YAML", out)
 		}
 	})
 }

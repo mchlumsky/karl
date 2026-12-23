@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"karl/internal/body"
 	"karl/internal/config"
 	"karl/internal/logging"
 	"karl/internal/spec"
@@ -90,14 +91,16 @@ const maskedValue = "***"
 // Output format names accepted by the --output flag. OutputDefault preserves
 // karl's traditional behavior: diagnostics go to stderr according to the log
 // level and nothing is written to stdout. OutputJSON writes the response body
-// to stdout so it can be piped into other tools.
+// to stdout so it can be piped into other tools. OutputYAML writes the
+// response body to stdout converted to YAML; it is the default format.
 const (
 	OutputDefault = "default"
 	OutputJSON    = "json"
+	OutputYAML    = "yaml"
 )
 
 // outputFormats lists the supported --output values in canonical order.
-var outputFormats = []string{OutputDefault, OutputJSON}
+var outputFormats = []string{OutputDefault, OutputJSON, OutputYAML}
 
 // outputFormat is the format selected by the --output flag; see
 // SetOutputFormat.
@@ -113,6 +116,8 @@ func SetOutputFormat(format string) error {
 		outputFormat = OutputDefault
 	case OutputJSON:
 		outputFormat = OutputJSON
+	case OutputYAML:
+		outputFormat = OutputYAML
 	default:
 		return fmt.Errorf("unknown output format %q (supported: %s)", format, strings.Join(outputFormats, ", "))
 	}
@@ -124,21 +129,37 @@ func OutputFormats() []string {
 	return append([]string(nil), outputFormats...)
 }
 
-// writeResponseBody writes the response body to stdout when the output format
-// is json. The default format leaves stdout untouched: diagnostics go to
-// stderr via the logging package.
-func writeResponseBody(body []byte) {
-	if outputFormat == OutputJSON && len(body) > 0 {
-		_, _ = fmt.Fprintln(os.Stdout, string(body))
+// writeResponseBody writes the response body to stdout when an output format
+// that writes to stdout is selected: json writes the body verbatim; yaml
+// converts the body to YAML first. The default format leaves stdout untouched:
+// diagnostics go to stderr via the logging package.
+func writeResponseBody(respBody []byte) {
+	if len(respBody) == 0 {
+		return
+	}
+	switch outputFormat {
+	case OutputJSON:
+		_, _ = fmt.Fprintln(os.Stdout, string(respBody))
+	case OutputYAML:
+		out, err := body.ToYAML(respBody)
+		if err != nil {
+			// The body is not parseable as YAML; write it verbatim so no
+			// response data is lost.
+			logging.Warnf("warning: could not convert the response body to YAML (%v); writing it verbatim\n", err)
+			_, _ = fmt.Fprintln(os.Stdout, string(respBody))
+			return
+		}
+		_, _ = os.Stdout.Write(out)
 	}
 }
 
 // PerformRequest executes an HTTP request and prints the response. The body,
 // when non-empty, is sent as-is with the given Content-Type. The sensitive map
 // names the headers whose values must be masked in the diagnostic output. When
-// the output format is json (see SetOutputFormat), the response body is also
-// written to stdout. It returns an error for transport failures and for
-// non-2xx/3xx responses so the CLI exits non-zero on failure.
+// the output format is json or yaml (see SetOutputFormat), the response body is
+// also written to stdout (yaml converts the body to YAML first). It returns an
+// error for transport failures and for non-2xx/3xx responses so the CLI exits
+// non-zero on failure.
 func PerformRequest(method, requestURL string, headers, query, cookies map[string]string, sensitive map[string]bool, body []byte, contentType string) error {
 	var bodyReader io.Reader
 	if len(body) > 0 {

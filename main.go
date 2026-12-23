@@ -108,7 +108,7 @@ headers, logging, output, and environment variables.`,
 	// so it can be piped into other tools. The flag is only known after cobra
 	// parses the command line, so it is applied in PersistentPreRunE, before
 	// any generated command runs.
-	rootCmd.PersistentFlags().String("output", httpclient.OutputDefault, "output format: default, json")
+	rootCmd.PersistentFlags().String("output", httpclient.OutputYAML, "output format: default, json, yaml")
 	// Complete --output values with the supported format names.
 	_ = rootCmd.RegisterFlagCompletionFunc("output", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return outputFormatCompletions(toComplete), cobra.ShellCompDirectiveNoFileComp

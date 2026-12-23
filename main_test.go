@@ -224,9 +224,10 @@ func TestOutputFormatCompletions(t *testing.T) {
 		toComplete string
 		want       []string
 	}{
-		{name: "empty prefix lists every format", toComplete: "", want: []string{"default", "json"}},
+		{name: "empty prefix lists every format", toComplete: "", want: []string{"default", "json", "yaml"}},
 		{name: "prefix filters", toComplete: "j", want: []string{"json"}},
 		{name: "prefix filters d", toComplete: "d", want: []string{"default"}},
+		{name: "prefix filters y", toComplete: "y", want: []string{"yaml"}},
 		{name: "no match", toComplete: "zzz", want: nil},
 	}
 
