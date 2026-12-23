@@ -103,12 +103,12 @@ headers, logging, output, and environment variables.`,
 	})
 
 	// The --output flag chooses the format of the response body karl writes
-	// to stdout: "default" leaves stdout untouched (diagnostics go to stderr
-	// according to the log level); "json" writes the response body to stdout
-	// so it can be piped into other tools. The flag is only known after cobra
+	// to stdout: "json" writes the response body to stdout as-is so it can be
+	// piped into other tools; "yaml" converts it to YAML. Diagnostics go to
+	// stderr according to the log level. The flag is only known after cobra
 	// parses the command line, so it is applied in PersistentPreRunE, before
 	// any generated command runs.
-	rootCmd.PersistentFlags().String("output", httpclient.OutputYAML, "output format: default, json, yaml")
+	rootCmd.PersistentFlags().String("output", httpclient.OutputYAML, "output format: json, yaml")
 	// Complete --output values with the supported format names.
 	_ = rootCmd.RegisterFlagCompletionFunc("output", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return outputFormatCompletions(toComplete), cobra.ShellCompDirectiveNoFileComp

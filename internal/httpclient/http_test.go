@@ -362,23 +362,22 @@ func captureStdout(t *testing.T, fn func()) string {
 }
 
 func TestSetOutputFormat(t *testing.T) {
-	t.Cleanup(func() { _ = SetOutputFormat(OutputDefault) })
+	t.Cleanup(func() { _ = SetOutputFormat(OutputYAML) })
 
-	// An empty name counts as unset and selects the default format; the other
-	// accepted names are matched case-insensitively and ignore surrounding
+	// The accepted names are matched case-insensitively and ignore surrounding
 	// whitespace.
-	for _, name := range []string{"", "default", "json", "JSON", " Default ", "yaml", "YAML", " yaml "} {
+	for _, name := range []string{"json", "JSON", "yaml", "YAML", " yaml "} {
 		if err := SetOutputFormat(name); err != nil {
 			t.Errorf("SetOutputFormat(%q) returned error: %v", name, err)
 		}
 	}
-	for _, name := range []string{"xml", "bogus"} {
+	for _, name := range []string{"", "default", "xml", "bogus"} {
 		err := SetOutputFormat(name)
 		if err == nil {
 			t.Errorf("SetOutputFormat(%q) returned nil error", name)
 			continue
 		}
-		if !strings.Contains(err.Error(), "default, json, yaml") {
+		if !strings.Contains(err.Error(), "json, yaml") {
 			t.Errorf("SetOutputFormat(%q) error %q does not name the supported formats", name, err)
 		}
 	}
@@ -391,21 +390,7 @@ func TestPerformRequestOutputFormat(t *testing.T) {
 		_, _ = w.Write([]byte(`{"hello":"world"}`))
 	}))
 	t.Cleanup(srv.Close)
-	t.Cleanup(func() { _ = SetOutputFormat(OutputDefault) })
-
-	t.Run("default format writes nothing to stdout", func(t *testing.T) {
-		if err := SetOutputFormat(OutputDefault); err != nil {
-			t.Fatalf("SetOutputFormat failed: %v", err)
-		}
-		out := captureStdout(t, func() {
-			if err := PerformRequest(http.MethodGet, srv.URL+"/books", nil, nil, nil, nil, nil, ""); err != nil {
-				t.Errorf("PerformRequest failed: %v", err)
-			}
-		})
-		if out != "" {
-			t.Errorf("default format wrote %q to stdout, want nothing", out)
-		}
-	})
+	t.Cleanup(func() { _ = SetOutputFormat(OutputYAML) })
 
 	t.Run("json format writes the response body to stdout", func(t *testing.T) {
 		if err := SetOutputFormat(OutputJSON); err != nil {

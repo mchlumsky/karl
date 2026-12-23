@@ -191,11 +191,10 @@ three ways, in order of precedence:
 The `--output` flag determines the format karl uses for the response body it
 writes to stdout:
 
-| Value     | Behavior                                                                             |
-|-----------|--------------------------------------------------------------------------------------|
-| `default` | nothing on stdout; diagnostics go to stderr per the log level                        |
-| `json`    | the response body is written to stdout as-is so it can be piped into other tools     |
-| `yaml`    | the response body is written to stdout converted to YAML (the default)               |
+| Value  | Behavior                                                                             |
+|--------|--------------------------------------------------------------------------------------|
+| `json` | the response body is written to stdout as-is so it can be piped into other tools     |
+| `yaml` | the response body is written to stdout converted to YAML (the default)               |
 
 `--output json` and `--output yaml` are meant for pipelines, e.g.
 `karl --output json list-books | jq .`. Diagnostics on stderr are unaffected

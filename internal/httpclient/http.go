@@ -88,32 +88,27 @@ func JoinURL(base, path string) string {
 // output. See the sensitive flag on inject rules (karl/internal/config).
 const maskedValue = "***"
 
-// Output format names accepted by the --output flag. OutputDefault preserves
-// karl's traditional behavior: diagnostics go to stderr according to the log
-// level and nothing is written to stdout. OutputJSON writes the response body
-// to stdout so it can be piped into other tools. OutputYAML writes the
-// response body to stdout converted to YAML; it is the default format.
+// Output format names accepted by the --output flag. OutputJSON writes the
+// response body to stdout so it can be piped into other tools. OutputYAML
+// writes the response body to stdout converted to YAML; it is the default
+// format.
 const (
-	OutputDefault = "default"
-	OutputJSON    = "json"
-	OutputYAML    = "yaml"
+	OutputJSON = "json"
+	OutputYAML = "yaml"
 )
 
 // outputFormats lists the supported --output values in canonical order.
-var outputFormats = []string{OutputDefault, OutputJSON, OutputYAML}
+var outputFormats = []string{OutputJSON, OutputYAML}
 
 // outputFormat is the format selected by the --output flag; see
 // SetOutputFormat.
-var outputFormat = OutputDefault
+var outputFormat = OutputYAML
 
 // SetOutputFormat sets the format used for the response body karl writes to
 // stdout. The name is matched case-insensitively and surrounding whitespace is
-// ignored; an empty name selects OutputDefault. An error naming the supported
-// formats is returned for anything else.
+// ignored. An error naming the supported formats is returned for anything else.
 func SetOutputFormat(format string) error {
 	switch name := strings.ToLower(strings.TrimSpace(format)); name {
-	case "", OutputDefault:
-		outputFormat = OutputDefault
 	case OutputJSON:
 		outputFormat = OutputJSON
 	case OutputYAML:
@@ -131,8 +126,7 @@ func OutputFormats() []string {
 
 // writeResponseBody writes the response body to stdout when an output format
 // that writes to stdout is selected: json writes the body verbatim; yaml
-// converts the body to YAML first. The default format leaves stdout untouched:
-// diagnostics go to stderr via the logging package.
+// converts the body to YAML first.
 func writeResponseBody(respBody []byte) {
 	if len(respBody) == 0 {
 		return
