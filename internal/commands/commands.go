@@ -96,7 +96,7 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 				pathParams := getOrderedPathParams(pi.Path, pi.Parameters)
 				if len(args) != len(pathParams) {
 					return fmt.Errorf("expected %d positional argument(s) for path parameters (%s), got %d",
-						len(pathParams), formatPathPlaceholders(pi.Path), len(args))
+						len(pathParams), formatPathPlaceholders(pathParams), len(args))
 				}
 				return nil
 			},
@@ -340,15 +340,14 @@ func flagOriginMap(params []spec.Param, prefix string) map[string]string {
 	return m
 }
 
-// formatPathPlaceholders returns a human-readable representation of path placeholders.
-func formatPathPlaceholders(path string) string {
-	var result strings.Builder
-	for _, ch := range path {
-		if ch == '{' || ch == '}' || ch == '/' {
-			result.WriteRune(ch)
-		}
+// formatPathPlaceholders renders the ordered path parameters as a
+// space-separated list of {name} placeholders, e.g. "{owner} {repo}".
+func formatPathPlaceholders(pathParams []spec.Param) string {
+	parts := make([]string, len(pathParams))
+	for i, p := range pathParams {
+		parts[i] = "{" + p.Name + "}"
 	}
-	return result.String()
+	return strings.Join(parts, " ")
 }
 
 // commandName determines the command name for an operation.
