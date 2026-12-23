@@ -262,6 +262,13 @@ func TestCommandNameGeneration(t *testing.T) {
 			expected: "get-user-profile",
 		},
 		{
+			name: "replaces slashes in operationId",
+			pi: spec.PathItem{
+				Operation: spec.Operation{OperationID: "pulls/list"},
+			},
+			expected: "pulls-list",
+		},
+		{
 			name: "fallback to method and tags",
 			pi: spec.PathItem{
 				Method: "GET",

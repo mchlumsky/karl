@@ -352,9 +352,11 @@ func formatPathPlaceholders(pathParams []spec.Param) string {
 
 // commandName determines the command name for an operation.
 func commandName(pi spec.PathItem) string {
-	// Priority 1: use operationId (converted to kebab-case)
+	// Priority 1: use operationId (converted to kebab-case). Some specs use
+	// "/" in operationIds (e.g. "pulls/list"); replace those with "-" so the
+	// command name stays a single token.
 	if pi.Operation.OperationID != "" {
-		return toKebabCase(pi.Operation.OperationID)
+		return toKebabCase(strings.ReplaceAll(pi.Operation.OperationID, "/", "-"))
 	}
 
 	// Priority 2: build from method + path
