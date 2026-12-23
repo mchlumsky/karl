@@ -416,6 +416,63 @@ func TestDetectFormatOpenAPIVersions(t *testing.T) {
 }
 
 // TestLoadSpecSwagger verifies LoadSpec parses a Swagger 2.0 fixture.
+// TestRefParamsOpenAPI verifies that parameters declared once in
+// components.parameters and referenced via $ref are resolved and collected
+// (the GitHub OpenAPI description declares all of its parameters this way).
+func TestRefParamsOpenAPI(t *testing.T) {
+	ctx := context.Background()
+	doc, err := LoadSpec(ctx, "../../testdata/fixture-ref-params/openapi.yaml")
+	if err != nil {
+		t.Fatalf("failed to load spec: %v", err)
+	}
+
+	// The $ref'd path parameters must be present and implicitly/explicitly
+	// required, and the $ref'd query parameter must be found.
+	owner := findParam(t, doc, "", "", "path", "owner")
+	if !owner.Required {
+		t.Error("path param owner should be required")
+	}
+	repo := findParam(t, doc, "", "", "path", "repo")
+	if !repo.Required {
+		t.Error("path param repo should be required")
+	}
+	page := findParam(t, doc, "", "", "query", "page")
+	if page.Schema == nil || page.Schema.MinMax == nil || page.Schema.MinMax.Min != 1 {
+		t.Errorf("query param page: expected schema with minimum 1, got %+v", page.Schema)
+	}
+
+	// Path parameters must be ordered by their appearance in the path.
+	ordered := PathParamOrder("/repos/{owner}/{repo}/actions/workflows/{workflowId}/runs", doc.PathItems()[0].Parameters["path"])
+	var names []string
+	for _, p := range ordered {
+		names = append(names, p.Name)
+	}
+	want := []string{"owner", "repo", "workflowId"}
+	if len(names) != len(want) {
+		t.Fatalf("path param order = %v, want %v", names, want)
+	}
+	for i := range want {
+		if names[i] != want[i] {
+			t.Fatalf("path param order = %v, want %v", names, want)
+		}
+	}
+}
+
+// TestRefParamsSwagger verifies that Swagger 2.0 parameters declared in the
+// top-level parameters object and referenced via $ref are resolved.
+func TestRefParamsSwagger(t *testing.T) {
+	ctx := context.Background()
+	doc, err := LoadSpec(ctx, "../../testdata/fixture-ref-params/swagger.yaml")
+	if err != nil {
+		t.Fatalf("failed to load spec: %v", err)
+	}
+
+	page := findParam(t, doc, "", "", "query", "page")
+	if page.Schema == nil || page.Schema.JSONType != "integer" {
+		t.Errorf("query param page: expected integer schema, got %+v", page.Schema)
+	}
+}
+
 func TestLoadSpecSwagger(t *testing.T) {
 	ctx := context.Background()
 	doc, err := LoadSpec(ctx, "../../testdata/fixture-swagger-2.0/swagger.yaml")

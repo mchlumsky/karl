@@ -1,0 +1,51 @@
+openapi: "3.0.3"
+info:
+  title: Ref Parameter Fixture API
+  version: "1.0.0"
+  description: >
+    Fixture exercising parameters declared once in components.parameters and
+    referenced via $ref from operations, mirroring how the GitHub OpenAPI
+    description declares its parameters.
+components:
+  parameters:
+    owner:
+      name: owner
+      in: path
+      required: true
+      description: Repository owner
+      schema:
+        type: string
+    repo:
+      name: repo
+      in: path
+      required: true
+      description: Repository name
+      schema:
+        type: string
+    page:
+      name: page
+      in: query
+      description: Page number
+      schema:
+        type: integer
+        minimum: 1
+paths:
+  /repos/{owner}/{repo}/actions/workflows/{workflowId}/runs:
+    get:
+      operationId: listWorkflowRuns
+      summary: List workflow runs for a workflow
+      tags:
+        - actions
+      parameters:
+        - $ref: "#/components/parameters/owner"
+        - $ref: "#/components/parameters/repo"
+        - name: workflowId
+          in: path
+          required: true
+          description: Workflow identifier
+          schema:
+            type: string
+        - $ref: "#/components/parameters/page"
+      responses:
+        "200":
+          description: A list of workflow runs

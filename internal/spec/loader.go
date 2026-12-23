@@ -193,8 +193,8 @@ func collectOpenAPIParams(doc *openapi.OpenAPI, item *openapi.PathItem, op *open
 
 	seen := make(map[string]bool)
 	for _, ref := range allParamRefs {
-		if !ref.IsReference() && ref.Object != nil {
-			p := ref.Object
+		p := resolveOpenAPIParameter(context.Background(), doc, ref)
+		if p != nil {
 			if seen[p.Name] {
 				continue
 			}
@@ -221,6 +221,21 @@ func collectOpenAPIParams(doc *openapi.OpenAPI, item *openapi.PathItem, op *open
 		}
 	}
 	return params
+}
+
+// resolveOpenAPIParameter resolves a possibly-$ref'd parameter reference against
+// the OpenAPI document and returns its concrete parameter, or nil. Resolution
+// errors (e.g. unresolvable external refs) are tolerated: the parameter is
+// skipped, mirroring how unresolvable schema references fall back to the
+// unresolved view.
+func resolveOpenAPIParameter(ctx context.Context, doc *openapi.OpenAPI, ref *openapi.ReferencedParameter) *openapi.Parameter {
+	if ref == nil {
+		return nil
+	}
+	if ref.IsReference() {
+		_, _ = ref.Resolve(ctx, openapi.ResolveOptions{RootDocument: doc, DisableExternalRefs: true})
+	}
+	return ref.GetObject()
 }
 
 // --- Extraction from Swagger 2.0 ---
@@ -268,8 +283,8 @@ func collectSwaggerParams(doc *swagger.Swagger, pathItem *swagger.PathItem, op *
 
 	seen := make(map[string]bool)
 	for _, ref := range allParamRefs {
-		if !ref.IsReference() && ref.Object != nil {
-			p := ref.Object
+		p := resolveSwaggerParameter(doc, ref)
+		if p != nil {
 			if seen[p.Name] {
 				continue
 			}
@@ -311,6 +326,26 @@ func collectSwaggerParams(doc *swagger.Swagger, pathItem *swagger.PathItem, op *
 		}
 	}
 	return params
+}
+
+// resolveSwaggerParameter resolves a possibly-$ref'd parameter against a Swagger
+// 2.0 document and returns its concrete parameter, or nil. The library does not
+// resolve Swagger 2.0 parameter references, so local references like
+// "#/parameters/page" are looked up directly in the document's top-level
+// parameters object (mirroring lookupSwaggerRef for schemas).
+func resolveSwaggerParameter(doc *swagger.Swagger, ref *swagger.ReferencedParameter) *swagger.Parameter {
+	if ref == nil {
+		return nil
+	}
+	if ref.IsReference() {
+		if name := localRefName(ref.GetReference().String(), "parameters"); name != "" && doc != nil && doc.Parameters != nil {
+			if p, ok := doc.Parameters.Get(name); ok {
+				return p
+			}
+		}
+		return nil
+	}
+	return ref.Object
 }
 
 // --- Request body extraction ---
@@ -477,9 +512,16 @@ func lookupSwaggerRef(doc *swagger.Swagger, wrapper *oas3.JSONSchema[oas3.Refere
 // definitionName extracts a definition name from a local JSON pointer
 // reference like "#/definitions/PetInput".
 func definitionName(ref string) string {
+	return localRefName(ref, "definitions")
+}
+
+// localRefName extracts the name segment from a local JSON pointer reference
+// like "#/definitions/PetInput" or "#/parameters/page". It returns "" when the
+// reference is not a local pointer into the given section.
+func localRefName(ref, section string) string {
 	ref = strings.TrimPrefix(ref, "#/")
 	parts := strings.Split(ref, "/")
-	if len(parts) >= 2 && parts[0] == "definitions" {
+	if len(parts) >= 2 && parts[0] == section {
 		return parts[1]
 	}
 	return ""
