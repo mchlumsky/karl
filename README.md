@@ -9,6 +9,25 @@ directory containing a spec file and one subcommand per API operation appears:
 $ karl get-pets --q-limit 10
 ```
 
+## Installation
+
+### Homebrew
+
+karl is published as a Homebrew cask in the [`mchlumsky/homebrew-tap`](https://github.com/mchlumsky/homebrew-tap) tap:
+
+```sh
+brew install mchlumsky/tap/karl
+```
+
+Or add the tap once and install from it:
+
+```sh
+brew tap mchlumsky/tap
+brew install karl
+```
+
+The cask installs shell completions for bash, zsh, and fish alongside the binary.
+
 ## How it works
 
 karl scans the current directory for a specification file, in this order of
