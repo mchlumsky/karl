@@ -2,6 +2,7 @@ package httpclient
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"karl/internal/body"
 	"karl/internal/config"
+	"karl/internal/highlight"
 	"karl/internal/logging"
 	"karl/internal/spec"
 )
@@ -88,10 +90,10 @@ func JoinURL(base, path string) string {
 // output. See the sensitive flag on inject rules (karl/internal/config).
 const maskedValue = "***"
 
-// Output format names accepted by the --output-format flag. OutputJSON writes the
-// response body to stdout so it can be piped into other tools. OutputYAML
-// writes the response body to stdout converted to YAML; it is the default
-// format.
+// Output format names accepted by the --output-format flag. OutputJSON writes
+// the response body to stdout pretty-printed (indented) so it can be piped
+// into other tools. OutputYAML writes the response body to stdout converted to
+// YAML; it is the default format.
 const (
 	OutputJSON = "json"
 	OutputYAML = "yaml"
@@ -125,15 +127,22 @@ func OutputFormats() []string {
 }
 
 // writeResponseBody writes the response body to stdout when an output format
-// that writes to stdout is selected: json writes the body verbatim; yaml
-// converts the body to YAML first.
+// that writes to stdout is selected: json writes the body pretty-printed; yaml
+// converts the body to YAML first. When stdout is a terminal and color output
+// has not been suppressed (see karl/internal/highlight), the body is colorized
+// as JSON or YAML accordingly.
 func writeResponseBody(respBody []byte) {
 	if len(respBody) == 0 {
 		return
 	}
+	colorize := highlight.Enabled()
 	switch outputFormat {
 	case OutputJSON:
-		_, _ = fmt.Fprintln(os.Stdout, string(respBody))
+		out := prettyJSON(respBody)
+		if colorize {
+			out = highlight.JSON(out)
+		}
+		_, _ = fmt.Fprintln(os.Stdout, string(out))
 	case OutputYAML:
 		out, err := body.ToYAML(respBody)
 		if err != nil {
@@ -143,8 +152,23 @@ func writeResponseBody(respBody []byte) {
 			_, _ = fmt.Fprintln(os.Stdout, string(respBody))
 			return
 		}
+		if colorize {
+			out = highlight.YAML(out)
+		}
 		_, _ = os.Stdout.Write(out)
 	}
+}
+
+// prettyJSON returns data as JSON indented with two spaces per level, so the
+// output is readable in a terminal. Data that is not valid JSON is returned
+// unchanged so no response data is lost. The original key order and number
+// representations are preserved: json.Indent only adds whitespace.
+func prettyJSON(data []byte) []byte {
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, data, "", "  "); err != nil {
+		return data
+	}
+	return buf.Bytes()
 }
 
 // PerformRequest executes an HTTP request and prints the response. The body,

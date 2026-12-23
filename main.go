@@ -111,8 +111,8 @@ headers, verbose diagnostics, output formats, and environment variables.`,
 	rootCmd.PersistentFlags().Bool("verbose", false, "print diagnostics to stderr")
 
 	// The --output-format flag chooses the format of the response body karl
-	// writes to stdout: "json" writes the response body to stdout as-is so it
-	// can be piped into other tools; "yaml" converts it to YAML. Diagnostics
+	// writes to stdout: "json" writes the response body to stdout pretty-printed
+	// so it can be piped into other tools; "yaml" converts it to YAML. Diagnostics
 	// go to stderr only when --verbose is set. The flag is only known after
 	// cobra parses the command line, so it is applied in PersistentPreRunE,
 	// before any generated command runs.

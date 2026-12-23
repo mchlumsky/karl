@@ -183,12 +183,19 @@ the response body it writes to stdout:
 
 | Value  | Behavior                                                                             |
 |--------|--------------------------------------------------------------------------------------|
-| `json` | the response body is written to stdout as-is so it can be piped into other tools     |
+| `json` | the response body is written to stdout pretty-printed (two-space indent) so it can be piped into other tools |
 | `yaml` | the response body is written to stdout converted to YAML (the default)               |
 
 `--output-format json` and `--output-format yaml` are meant for pipelines,
 e.g. `karl --output-format json list-books | jq .`. Diagnostics on stderr are
 unaffected by the flag and remain controlled by `--verbose`.
+
+When stdout is a terminal, karl colorizes the JSON or YAML it writes:
+object keys are cyan, strings green, numbers yellow, booleans and `null`
+magenta, and comments faint. Color output is suppressed automatically when
+stdout is piped or redirected, so pipelines never see escape sequences; it can
+be forced off with the `NO_COLOR` environment variable and forced on with
+`CLICOLOR_FORCE`.
 
 ## Environment variables
 
@@ -198,6 +205,8 @@ unaffected by the flag and remain controlled by `--verbose`.
 | `KARL_API`        | name of the API to generate commands from                      |
 | `KARL_BASE_URL`   | overrides the base URL derived from the spec and the config     |
 | `EDITOR`          | editor used to compose request bodies (falls back to `vi`)      |
+| `NO_COLOR`        | when set to a non-empty value, disables colorized output         |
+| `CLICOLOR_FORCE`  | when set to a non-empty value, forces colorized output even when piped |
 | `XDG_CONFIG_HOME` | locates the user-global configuration directory                 |
 | `XDG_CACHE_HOME`  | locates the user cache directory (cached remote specs)          |
 

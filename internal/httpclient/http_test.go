@@ -342,6 +342,47 @@ func captureStdout(t *testing.T, fn func()) string {
 	return string(out)
 }
 
+func TestPrettyJSON(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "compact JSON is indented",
+			input: `{"a":1,"b":[1,2]}`,
+			want:  "{\n  \"a\": 1,\n  \"b\": [\n    1,\n    2\n  ]\n}",
+		},
+		{
+			name:  "already-indented JSON is normalized",
+			input: "{\n    \"a\": 1\n}",
+			want:  "{\n  \"a\": 1\n}",
+		},
+		{
+			name:  "key order and number digits are preserved",
+			input: `{"b":1,"a":12345678901234567890}`,
+			want:  "{\n  \"b\": 1,\n  \"a\": 12345678901234567890\n}",
+		},
+		{
+			name:  "invalid JSON is written verbatim",
+			input: "not json",
+			want:  "not json",
+		},
+		{
+			name:  "trailing garbage is written verbatim",
+			input: `{"a":1} oops`,
+			want:  `{"a":1} oops`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := string(prettyJSON([]byte(tt.input))); got != tt.want {
+				t.Errorf("prettyJSON(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSetOutputFormat(t *testing.T) {
 	t.Cleanup(func() { _ = SetOutputFormat(OutputYAML) })
 
@@ -365,6 +406,11 @@ func TestSetOutputFormat(t *testing.T) {
 }
 
 func TestPerformRequestOutputFormat(t *testing.T) {
+	// Keep the test hermetic regardless of the developer's color environment:
+	// captured stdout is a pipe, so no color is ever expected.
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("CLICOLOR_FORCE", "")
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
@@ -373,7 +419,7 @@ func TestPerformRequestOutputFormat(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Cleanup(func() { _ = SetOutputFormat(OutputYAML) })
 
-	t.Run("json format writes the response body to stdout", func(t *testing.T) {
+	t.Run("json format writes the response body pretty-printed to stdout", func(t *testing.T) {
 		if err := SetOutputFormat(OutputJSON); err != nil {
 			t.Fatalf("SetOutputFormat failed: %v", err)
 		}
@@ -382,8 +428,28 @@ func TestPerformRequestOutputFormat(t *testing.T) {
 				t.Errorf("PerformRequest failed: %v", err)
 			}
 		})
-		if out != "{\"hello\":\"world\"}\n" {
-			t.Errorf("json format wrote %q to stdout, want the response body", out)
+		// The JSON response body is pretty-printed (two-space indent).
+		want := "{\n  \"hello\": \"world\"\n}\n"
+		if out != want {
+			t.Errorf("json format wrote %q to stdout, want %q", out, want)
+		}
+	})
+
+	t.Run("json format pretty-prints colorized output on a terminal", func(t *testing.T) {
+		if err := SetOutputFormat(OutputJSON); err != nil {
+			t.Fatalf("SetOutputFormat failed: %v", err)
+		}
+		t.Setenv("CLICOLOR_FORCE", "1")
+		out := captureStdout(t, func() {
+			if err := PerformRequest(http.MethodGet, srv.URL+"/books", nil, nil, nil, nil, nil, ""); err != nil {
+				t.Errorf("PerformRequest failed: %v", err)
+			}
+		})
+		// CLICOLOR_FORCE forces color even though the captured stdout is a
+		// pipe; the body is still pretty-printed.
+		want := "{\n  \x1b[36m\"hello\"\x1b[0m: \x1b[32m\"world\"\x1b[0m\n}\n"
+		if out != want {
+			t.Errorf("json format wrote %q to stdout, want %q", out, want)
 		}
 	})
 
