@@ -188,17 +188,17 @@ three ways, in order of precedence:
 
 ## Output
 
-The `--output` flag determines the format karl uses for the response body it
-writes to stdout:
+The `--output-format` flag (`-F` for short) determines the format karl uses for
+the response body it writes to stdout:
 
 | Value  | Behavior                                                                             |
 |--------|--------------------------------------------------------------------------------------|
 | `json` | the response body is written to stdout as-is so it can be piped into other tools     |
 | `yaml` | the response body is written to stdout converted to YAML (the default)               |
 
-`--output json` and `--output yaml` are meant for pipelines, e.g.
-`karl --output json list-books | jq .`. Diagnostics on stderr are unaffected
-by the flag and remain controlled by the log level.
+`--output-format json` and `--output-format yaml` are meant for pipelines,
+e.g. `karl --output-format json list-books | jq .`. Diagnostics on stderr are
+unaffected by the flag and remain controlled by the log level.
 
 ## Environment variables
 
@@ -215,8 +215,8 @@ by the flag and remain controlled by the log level.
 ## Shell completion
 
 karl provides shell completion for subcommands, flags, and flag values (`--api`
-and `--log-level` are completed from the configuration, and `--output` from the
-supported format names):
+and `--log-level` are completed from the configuration, and `--output-format`
+from the supported format names):
 
 ```sh
 karl completion bash > /etc/bash_completion.d/karl

@@ -59,6 +59,21 @@ headers, logging, output, and environment variables.`,
 
   # Override the base URL from the spec
   KARL_BASE_URL=https://staging.example.com karl get-pets`,
+		// Report failures as the error message alone; without this cobra would
+		// dump the full usage block (every generated subcommand included)
+		// after each error. The root flag also silences usage for subcommand
+		// errors, since ExecuteC checks the root's SilenceUsage too.
+		SilenceUsage: true,
+		// The root command has no operation of its own; running karl without a
+		// subcommand prints help. It is made runnable so that cobra runs the
+		// PersistentPreRunE hook (which validates --output-format and
+		// --log-level) for that invocation too: a non-runnable root returns
+		// the help sentinel before any hook runs, which would silently
+		// swallow an invalid flag value. RunE prints the help itself and
+		// returns nil, preserving the exit status of a bare invocation.
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
 	}
 
 	// Load and validate the configuration before doing anything else; a broken
@@ -102,15 +117,15 @@ headers, logging, output, and environment variables.`,
 		return logLevelCompletions(toComplete), cobra.ShellCompDirectiveNoFileComp
 	})
 
-	// The --output flag chooses the format of the response body karl writes
-	// to stdout: "json" writes the response body to stdout as-is so it can be
-	// piped into other tools; "yaml" converts it to YAML. Diagnostics go to
-	// stderr according to the log level. The flag is only known after cobra
-	// parses the command line, so it is applied in PersistentPreRunE, before
-	// any generated command runs.
-	rootCmd.PersistentFlags().String("output", httpclient.OutputYAML, "output format: json, yaml")
-	// Complete --output values with the supported format names.
-	_ = rootCmd.RegisterFlagCompletionFunc("output", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	// The --output-format flag chooses the format of the response body karl
+	// writes to stdout: "json" writes the response body to stdout as-is so it
+	// can be piped into other tools; "yaml" converts it to YAML. Diagnostics
+	// go to stderr according to the log level. The flag is only known after
+	// cobra parses the command line, so it is applied in PersistentPreRunE,
+	// before any generated command runs.
+	rootCmd.PersistentFlags().StringP("output-format", "F", httpclient.OutputYAML, "output format: json, yaml")
+	// Complete --output-format values with the supported format names.
+	_ = rootCmd.RegisterFlagCompletionFunc("output-format", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return outputFormatCompletions(toComplete), cobra.ShellCompDirectiveNoFileComp
 	})
 
@@ -121,7 +136,7 @@ headers, logging, output, and environment variables.`,
 			return err
 		}
 		logging.SetLevel(lvl)
-		outputFormat, _ := rootCmd.PersistentFlags().GetString("output")
+		outputFormat, _ := rootCmd.PersistentFlags().GetString("output-format")
 		if err := httpclient.SetOutputFormat(outputFormat); err != nil {
 			return err
 		}
@@ -253,7 +268,7 @@ func logLevelCompletions(toComplete string) []string {
 }
 
 // outputFormatCompletions returns the supported output format names that start
-// with toComplete, for shell completion of the --output flag.
+// with toComplete, for shell completion of the --output-format flag.
 func outputFormatCompletions(toComplete string) []string {
 	var names []string
 	for _, name := range httpclient.OutputFormats() {

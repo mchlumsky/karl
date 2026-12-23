@@ -88,7 +88,7 @@ func JoinURL(base, path string) string {
 // output. See the sensitive flag on inject rules (karl/internal/config).
 const maskedValue = "***"
 
-// Output format names accepted by the --output flag. OutputJSON writes the
+// Output format names accepted by the --output-format flag. OutputJSON writes the
 // response body to stdout so it can be piped into other tools. OutputYAML
 // writes the response body to stdout converted to YAML; it is the default
 // format.
@@ -97,10 +97,10 @@ const (
 	OutputYAML = "yaml"
 )
 
-// outputFormats lists the supported --output values in canonical order.
+// outputFormats lists the supported --output-format values in canonical order.
 var outputFormats = []string{OutputJSON, OutputYAML}
 
-// outputFormat is the format selected by the --output flag; see
+// outputFormat is the format selected by the --output-format flag; see
 // SetOutputFormat.
 var outputFormat = OutputYAML
 
@@ -119,7 +119,7 @@ func SetOutputFormat(format string) error {
 	return nil
 }
 
-// OutputFormats returns the supported --output format names.
+// OutputFormats returns the supported --output-format format names.
 func OutputFormats() []string {
 	return append([]string(nil), outputFormats...)
 }
