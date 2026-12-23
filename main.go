@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -26,14 +25,6 @@ var (
 	commit  = "none"
 	date    = "unknown"
 )
-
-// specFiles lists the filenames to search for, in priority order.
-var specFiles = []string{
-	"openapi.json",
-	"openapi.yaml",
-	"swagger.json",
-	"swagger.yaml",
-}
 
 func main() {
 	rootCmd := &cobra.Command{
@@ -155,8 +146,7 @@ headers, verbose diagnostics, output formats, and environment variables.`,
 // symlinked or hardlinked to a name like an API name, e.g. palatine -> karl,
 // and behaves as though --api palatine had been given); and the KARL_API
 // environment variable. An empty result means no selection was requested, in
-// which case the first declared API is used (or the spec discovered in the
-// current directory).
+// which case the first declared API is used.
 func resolveAPIName(flagValue string, invoked string, cfg *config.Config) string {
 	name := strings.TrimSpace(os.Getenv(config.EnvAPIName))
 	if v := apiNameForInvokedName(invoked, cfg); v != "" {
@@ -269,13 +259,13 @@ func isShellCompletionRequest(args []string) bool {
 	return len(args) > 0 && (args[0] == cobra.ShellCompRequestCmd || args[0] == cobra.ShellCompNoDescRequestCmd)
 }
 
-// addSpecCommands loads the spec (if found) and attaches subcommands to cmd.
-// When apiName names one of the APIs declared in the configuration, that
-// API's spec is used; otherwise the first declared API is used, or the first
-// spec file found in the current directory when the configuration declares
-// none. An unknown apiName is a hard error, except during a shell-completion
-// request, which falls back to the default API; other problems finding a spec
-// are silent so 'karl -h' still works.
+// addSpecCommands loads the spec and attaches subcommands to cmd. When
+// apiName names one of the APIs declared in the configuration, that API's
+// spec is used; otherwise the first declared API is used. An unknown apiName
+// is a hard error, except during a shell-completion request, which falls
+// back to the default API; when no API is declared, no subcommands are
+// generated and a hint is injected into the help output, so 'karl -h' still
+// works.
 func addSpecCommands(cmd *cobra.Command, cfg *config.Config, apiName string) {
 	specPath, api, err := resolveSpecPath(cfg, apiName)
 	if err != nil && apiName != "" && isShellCompletionRequest(os.Args[1:]) {
@@ -291,8 +281,8 @@ func addSpecCommands(cmd *cobra.Command, cfg *config.Config, apiName string) {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
-		// No spec found: inject a hint into the help output
-		cmd.Long = cmd.Long + "\n\nNote: run karl in a directory containing openapi.json/yaml or swagger.json/yaml, or declare APIs in the configuration file, to generate CLI commands."
+		// No API is declared: inject a hint into the help output
+		cmd.Long = cmd.Long + "\n\nNote: declare APIs in the configuration file to generate CLI commands."
 		return // Show root help with no children
 	}
 
@@ -346,24 +336,11 @@ func loadSpecDoc(ctx context.Context, source string, api *config.API) (spec.Spec
 	return spec.LoadSpec(ctx, source)
 }
 
-func findSpecFile() (string, error) {
-	for _, name := range specFiles {
-		path := filepath.Join(".", name)
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
-			return path, nil
-		}
-	}
-	sort.Strings(specFiles)
-	return "", fmt.Errorf("no spec file found: expected one of %s in the current directory", strings.Join(specFiles, ", "))
-}
-
 // resolveSpecPath returns the path of the specification to generate commands
-// from, together with the configuration entry of the selected API (nil when
-// no API is declared and the spec is discovered in the current directory):
-// the API named by apiName when one is given, so it overrides any spec file
-// in the current directory; otherwise the first API declared in the
-// configuration when there is one; otherwise the first spec file found in the
-// current directory.
+// from, together with the configuration entry of the selected API: the API
+// named by apiName when one is given; otherwise the first API declared in
+// the configuration. It returns an error when the named API does not exist
+// or when no API is declared.
 func resolveSpecPath(cfg *config.Config, apiName string) (string, *config.API, error) {
 	if apiName != "" {
 		api, err := cfg.LookupAPI(apiName)
@@ -375,9 +352,5 @@ func resolveSpecPath(cfg *config.Config, apiName string) (string, *config.API, e
 	if len(cfg.APIs) > 0 {
 		return cfg.APIs[0].Spec, &cfg.APIs[0], nil
 	}
-	specPath, err := findSpecFile()
-	if err != nil {
-		return "", nil, err
-	}
-	return specPath, nil, nil
+	return "", nil, fmt.Errorf("no APIs are declared in the configuration")
 }

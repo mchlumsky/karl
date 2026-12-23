@@ -281,22 +281,15 @@ func TestResolveSpecPath(t *testing.T) {
 		}
 	})
 
-	t.Run("no declared APIs falls back to the spec in the current directory", func(t *testing.T) {
-		dir := t.TempDir()
-		t.Chdir(dir)
-		if err := os.WriteFile(filepath.Join(dir, "openapi.yaml"), []byte("openapi: 3.0.0\n"), 0o644); err != nil {
-			t.Fatalf("writing spec: %v", err)
-		}
+	t.Run("no declared APIs is an error", func(t *testing.T) {
+		t.Chdir(t.TempDir())
 
-		got, api, err := resolveSpecPath(config.Default(), "")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
+		_, _, err := resolveSpecPath(config.Default(), "")
+		if err == nil {
+			t.Fatal("expected an error when no API is declared")
 		}
-		if got != filepath.Join(".", "openapi.yaml") {
-			t.Errorf("resolveSpecPath = %q, want the cwd spec file", got)
-		}
-		if api != nil {
-			t.Errorf("resolveSpecPath returned API %+v, want nil when no API is declared", api)
+		if !strings.Contains(err.Error(), "no APIs are declared") {
+			t.Errorf("error %q should mention that no APIs are declared", err)
 		}
 	})
 

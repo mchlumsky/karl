@@ -2,8 +2,9 @@
 
 karl is a command-line client whose commands are generated dynamically at runtime
 from an OpenAPI or Swagger specification. There is no code generation step, no
-client library to maintain, and nothing to keep in sync with the API. Run it in a
-directory containing a spec file and one subcommand per API operation appears:
+client library to maintain, and nothing to keep in sync with the API. Declare
+your APIs in the configuration file and one subcommand per API operation
+appears:
 
 ```
 $ karl get-pets --q-limit 10
@@ -30,13 +31,11 @@ The cask installs shell completions for bash, zsh, and fish alongside the binary
 
 ## How it works
 
-karl scans the current directory for a specification file, in this order of
-priority:
-
-1. `openapi.json`
-2. `openapi.yaml`
-3. `swagger.json`
-4. `swagger.yaml`
+Specs come from the APIs declared in the configuration file (see Configuration
+below): karl generates commands for the API selected by the `--api` flag, the
+name karl was invoked under, or the `KARL_API` environment variable,
+defaulting to the first declared API. Each API's `spec` is a filesystem path
+or an `http`/`https` URL.
 
 Both OpenAPI 3.x and Swagger 2.0 are supported. The spec is parsed and a cobra
 command tree is built from it: one subcommand per operation, named after the
