@@ -148,7 +148,7 @@ func TestPreparseBoolFlag(t *testing.T) {
 
 func TestAPINameCompletions(t *testing.T) {
 	cfg := &config.Config{APIs: []config.API{
-		{Name: "palatine", Spec: "/specs/p.json"},
+		{Name: "acme", Spec: "/specs/p.json"},
 		{Name: "openapi30", Spec: "/specs/o.yaml"},
 	}}
 
@@ -157,7 +157,7 @@ func TestAPINameCompletions(t *testing.T) {
 		toComplete string
 		want       []string
 	}{
-		{name: "empty prefix lists every API", toComplete: "", want: []string{"palatine", "openapi30"}},
+		{name: "empty prefix lists every API", toComplete: "", want: []string{"acme", "openapi30"}},
 		{name: "prefix filters", toComplete: "o", want: []string{"openapi30"}},
 		{name: "no match", toComplete: "zzz", want: nil},
 	}

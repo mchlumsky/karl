@@ -143,8 +143,8 @@ headers, verbose diagnostics, output formats, and environment variables.`,
 // resolveAPIName picks the name of the API to generate commands from. The
 // sources are consulted in order of precedence: the --api flag value; the
 // name karl was invoked under when it matches a declared API (karl can be
-// symlinked or hardlinked to a name like an API name, e.g. palatine -> karl,
-// and behaves as though --api palatine had been given); and the KARL_API
+// symlinked or hardlinked to a name like an API name, e.g. acme -> karl,
+// and behaves as though --api acme had been given); and the KARL_API
 // environment variable. An empty result means no selection was requested, in
 // which case the first declared API is used.
 func resolveAPIName(flagValue string, invoked string, cfg *config.Config) string {
