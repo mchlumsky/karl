@@ -209,7 +209,16 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 					}
 
 					logging.Printf("=== %s %s ===\n", pi.Method, fullURL)
-					return httpclient.PerformRequest(pi.Method, fullURL, headerFlags, queryFlags, cookieFlags, sensitive, bodyBytes, contentType)
+					return httpclient.PerformRequest(httpclient.Request{
+						Method:      pi.Method,
+						URL:         fullURL,
+						Headers:     headerFlags,
+						Query:       queryFlags,
+						Cookies:     cookieFlags,
+						Sensitive:   sensitive,
+						Body:        bodyBytes,
+						ContentType: contentType,
+					})
 				}
 
 				dumpRequest(pi, requestPath, headerFlags, queryFlags, cookieFlags, args)
@@ -239,11 +248,6 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 				}
 				cmd.Flags().String(name, defaultVal, flagUsage(p.Desc, p.Required))
 			}
-		}
-
-		// Set path params as positional
-		for range getOrderedPathParams(pi.Path, pi.Parameters) {
-			// Handled via Args function and RunE
 		}
 
 		cmds = append(cmds, cmd)

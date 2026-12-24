@@ -176,11 +176,12 @@ type InjectRule struct {
 	// into. It defaults to "header"; "query" is also supported. "path"
 	// is recognized but rejected as not yet supported.
 	Into string `mapstructure:"into"`
-	// Name is the header name the command output becomes the value of.
+	// Name is the name of the request part (header or query parameter) the
+	// command output becomes the value of.
 	Name string `mapstructure:"name"`
 	// Sensitive marks the rule's header as sensitive: when true, the
 	// header's value is masked in karl's diagnostic output (e.g. the
-	// debug-level request log). It is optional; false or absent leaves the
+	// --verbose request dump). It is optional; false or absent leaves the
 	// value unmasked.
 	Sensitive bool `mapstructure:"sensitive"`
 }

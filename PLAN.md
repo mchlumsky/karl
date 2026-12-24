@@ -153,7 +153,7 @@ README update in the same commit.
       in non-2xx errors; User-Agent
 - [x] Phase 3: array query params; `into: query` injection; `--insecure`;
       conditional spec fetching (ETag)
-- [ ] Phase 4: PerformRequest struct refactor; dead code; .gitignore/doc fixes;
+- [x] Phase 4: PerformRequest struct refactor; dead code; .gitignore/doc fixes;
       fuzz tests; CI race job
 - [ ] README updates for all user-visible changes (same commits as features)
 

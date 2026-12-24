@@ -206,57 +206,77 @@ func prettyJSON(data []byte) []byte {
 	return buf.Bytes()
 }
 
-// PerformRequest executes an HTTP request and prints the response. The body,
-// when non-empty, is sent as-is with the given Content-Type. Query parameters
-// are sent as repeated URL keys when a name maps to more than one value (the
-// OpenAPI default for array-typed query parameters). The sensitive map
-// names the headers whose values must be masked in the diagnostic output. When
-// the output format is json or yaml (see SetOutputFormat), the response body is
+// Request describes a single HTTP request for PerformRequest to execute.
+type Request struct {
+	// Method is the HTTP method (e.g. http.MethodGet).
+	Method string
+	// URL is the fully resolved request URL, including path parameters.
+	URL string
+	// Headers are request headers to set (e.g. the --h-* flags).
+	Headers map[string]string
+	// Query are query parameters; a name mapped to more than one value is
+	// sent as repeated URL keys (the OpenAPI default for array-typed query
+	// parameters).
+	Query map[string][]string
+	// Cookies are request cookies to set (e.g. the --c-* flags).
+	Cookies map[string]string
+	// Sensitive names the headers whose values must be masked in the
+	// diagnostic output.
+	Sensitive map[string]bool
+	// Body is the request body, sent as-is when non-empty.
+	Body []byte
+	// ContentType is the body's media type; when non-empty it is sent as the
+	// Content-Type header, which an explicit Headers entry overrides.
+	ContentType string
+}
+
+// PerformRequest executes an HTTP request and prints the response. When the
+// output format is json or yaml (see SetOutputFormat), the response body is
 // also written to stdout (yaml converts the body to YAML first). It returns an
 // error for transport failures and for non-2xx/3xx responses so the CLI exits
 // non-zero on failure.
-func PerformRequest(method, requestURL string, headers map[string]string, query map[string][]string, cookies map[string]string, sensitive map[string]bool, body []byte, contentType string) error {
+func PerformRequest(req Request) error {
 	var bodyReader io.Reader
-	if len(body) > 0 {
-		bodyReader = bytes.NewReader(body)
+	if len(req.Body) > 0 {
+		bodyReader = bytes.NewReader(req.Body)
 	}
 
-	req, err := http.NewRequest(method, requestURL, bodyReader)
+	httpReq, err := http.NewRequest(req.Method, req.URL, bodyReader)
 	if err != nil {
-		return fmt.Errorf("invalid request URL %q: %w", requestURL, err)
+		return fmt.Errorf("invalid request URL %q: %w", req.URL, err)
 	}
-	applyUserAgent(req)
+	applyUserAgent(httpReq)
 
 	// Set the body's Content-Type before applying header flags so that an
 	// explicit --h-content-type flag (if the spec declares one) takes
 	// precedence.
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+	if req.ContentType != "" {
+		httpReq.Header.Set("Content-Type", req.ContentType)
 	}
 
-	for name, value := range headers {
-		req.Header.Set(name, value)
+	for name, value := range req.Headers {
+		httpReq.Header.Set(name, value)
 	}
 
-	if len(query) > 0 {
-		q := req.URL.Query()
-		for name, values := range query {
+	if len(req.Query) > 0 {
+		q := httpReq.URL.Query()
+		for name, values := range req.Query {
 			for _, value := range values {
 				q.Add(name, value)
 			}
 		}
-		req.URL.RawQuery = q.Encode()
+		httpReq.URL.RawQuery = q.Encode()
 	}
 
-	if len(cookies) > 0 {
-		for name, value := range cookies {
-			req.AddCookie(&http.Cookie{Name: name, Value: value})
+	if len(req.Cookies) > 0 {
+		for name, value := range req.Cookies {
+			httpReq.AddCookie(&http.Cookie{Name: name, Value: value})
 		}
 	}
 
-	logRequest(req, body, sensitive)
+	logRequest(httpReq, req.Body, req.Sensitive)
 
-	resp, err := httpClient.Do(req)
+	resp, err := httpClient.Do(httpReq)
 	if err != nil {
 		return fmt.Errorf("request failed: %w", err)
 	}
@@ -267,7 +287,7 @@ func PerformRequest(method, requestURL string, headers map[string]string, query 
 		return fmt.Errorf("failed to read response body: %w", err)
 	}
 
-	logResponse(resp, respBody, sensitive)
+	logResponse(resp, respBody, req.Sensitive)
 	writeResponseBody(respBody)
 
 	if resp.StatusCode >= http.StatusBadRequest {

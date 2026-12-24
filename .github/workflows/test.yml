@@ -61,6 +61,19 @@ jobs:
       - name: Run tests
         run: task test
 
+  test-race:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests with race detector
+        run: go test -race ./...
+
   test-goreleaser:
     runs-on: ubuntu-latest
     steps:

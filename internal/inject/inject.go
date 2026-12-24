@@ -85,7 +85,7 @@ func Values(ctx context.Context, rules []config.InjectRule) (map[string]string, 
 // SensitiveHeaders returns the set of header names that the rules declare
 // sensitive, canonicalized the way net/http stores header names so lookups are
 // case-insensitive. It names the headers whose values must be masked in karl's
-// diagnostic output (e.g. the debug-level request log).
+// diagnostic output (e.g. the --verbose request dump).
 func SensitiveHeaders(rules []config.InjectRule) map[string]bool {
 	sensitive := make(map[string]bool)
 	for _, rule := range rules {

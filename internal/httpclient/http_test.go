@@ -250,7 +250,7 @@ func TestPerformRequestLogging(t *testing.T) {
 	t.Run("verbose off writes nothing", func(t *testing.T) {
 		logging.SetVerbose(false)
 		buf.Reset()
-		if err := PerformRequest(http.MethodGet, srv.URL+"/books", map[string]string{"X-Api-Key": "***"}, nil, nil, nil, nil, ""); err != nil {
+		if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/books", Headers: map[string]string{"X-Api-Key": "***"}}); err != nil {
 			t.Fatalf("PerformRequest failed: %v", err)
 		}
 		if buf.Len() != 0 {
@@ -261,7 +261,7 @@ func TestPerformRequestLogging(t *testing.T) {
 	t.Run("verbose on logs the full request and response", func(t *testing.T) {
 		logging.SetVerbose(true)
 		buf.Reset()
-		if err := PerformRequest(http.MethodGet, srv.URL+"/books", map[string]string{"X-Api-Key": "***"}, nil, nil, nil, nil, ""); err != nil {
+		if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/books", Headers: map[string]string{"X-Api-Key": "***"}}); err != nil {
 			t.Fatalf("PerformRequest failed: %v", err)
 		}
 		out := buf.String()
@@ -303,9 +303,12 @@ func TestPerformRequestMasksSensitiveHeaders(t *testing.T) {
 
 	logging.SetVerbose(true)
 	buf.Reset()
-	err := PerformRequest(http.MethodGet, srv.URL+"/books",
-		map[string]string{"X-Api-Key": "sk-***"}, nil, nil,
-		map[string]bool{"X-Api-Key": true}, nil, "")
+	err := PerformRequest(Request{
+		Method:    http.MethodGet,
+		URL:       srv.URL + "/books",
+		Headers:   map[string]string{"X-Api-Key": "sk-***"},
+		Sensitive: map[string]bool{"X-Api-Key": true},
+	})
 	if err != nil {
 		t.Fatalf("PerformRequest failed: %v", err)
 	}
@@ -424,7 +427,7 @@ func TestPerformRequestOutputFormat(t *testing.T) {
 			t.Fatalf("SetOutputFormat failed: %v", err)
 		}
 		out := captureStdout(t, func() {
-			if err := PerformRequest(http.MethodGet, srv.URL+"/books", nil, nil, nil, nil, nil, ""); err != nil {
+			if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/books"}); err != nil {
 				t.Errorf("PerformRequest failed: %v", err)
 			}
 		})
@@ -441,7 +444,7 @@ func TestPerformRequestOutputFormat(t *testing.T) {
 		}
 		t.Setenv("CLICOLOR_FORCE", "1")
 		out := captureStdout(t, func() {
-			if err := PerformRequest(http.MethodGet, srv.URL+"/books", nil, nil, nil, nil, nil, ""); err != nil {
+			if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/books"}); err != nil {
 				t.Errorf("PerformRequest failed: %v", err)
 			}
 		})
@@ -458,7 +461,7 @@ func TestPerformRequestOutputFormat(t *testing.T) {
 			t.Fatalf("SetOutputFormat failed: %v", err)
 		}
 		out := captureStdout(t, func() {
-			if err := PerformRequest(http.MethodGet, srv.URL+"/books", nil, nil, nil, nil, nil, ""); err != nil {
+			if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/books"}); err != nil {
 				t.Errorf("PerformRequest failed: %v", err)
 			}
 		})
@@ -480,7 +483,7 @@ func TestErrorIncludesResponseBody(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	err := PerformRequest(http.MethodGet, srv.URL+"/widgets/x", nil, nil, nil, nil, nil, "")
+	err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/widgets/x"})
 	if err == nil {
 		t.Fatal("expected an error for a non-2xx response")
 	}
@@ -507,7 +510,7 @@ func TestErrorBodyTruncation(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	err := PerformRequest(http.MethodGet, srv.URL+"/boom", nil, nil, nil, nil, nil, "")
+	err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/boom"})
 	if err == nil {
 		t.Fatal("expected an error for a non-2xx response")
 	}
@@ -528,7 +531,7 @@ func TestErrorBodyTruncation(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 	}))
 	t.Cleanup(noBody.Close)
-	err = PerformRequest(http.MethodGet, noBody.URL+"/x", nil, nil, nil, nil, nil, "")
+	err = PerformRequest(Request{Method: http.MethodGet, URL: noBody.URL + "/x"})
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -551,7 +554,7 @@ func TestUserAgent(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	SetUserAgent("karl/test")
-	if err := PerformRequest(http.MethodGet, srv.URL+"/x", nil, nil, nil, nil, nil, ""); err != nil {
+	if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/x"}); err != nil {
 		t.Fatalf("PerformRequest failed: %v", err)
 	}
 	if gotUA != "karl/test" {
@@ -559,7 +562,7 @@ func TestUserAgent(t *testing.T) {
 	}
 
 	// An explicit header flag wins over the default User-Agent.
-	if err := PerformRequest(http.MethodGet, srv.URL+"/x", map[string]string{"User-Agent": "custom/1.0"}, nil, nil, nil, nil, ""); err != nil {
+	if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/x", Headers: map[string]string{"User-Agent": "custom/1.0"}}); err != nil {
 		t.Fatalf("PerformRequest failed: %v", err)
 	}
 	if gotUA != "custom/1.0" {
@@ -578,7 +581,7 @@ func TestUserAgent(t *testing.T) {
 	// With no User-Agent configured, no override is applied (the Go default is
 	// sent instead); the karl value must be gone.
 	SetUserAgent("")
-	if err := PerformRequest(http.MethodGet, srv.URL+"/x", nil, nil, nil, nil, nil, ""); err != nil {
+	if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/x"}); err != nil {
 		t.Fatalf("PerformRequest failed: %v", err)
 	}
 	if gotUA == "karl/test" {
@@ -599,17 +602,17 @@ func TestSetInsecureSkipsTLSVerification(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	// Without the insecure transport the self-signed certificate is rejected.
-	if err := PerformRequest(http.MethodGet, srv.URL+"/x", nil, nil, nil, nil, nil, ""); err == nil {
+	if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/x"}); err == nil {
 		t.Fatal("expected a certificate error without SetInsecure(true)")
 	}
 
 	SetInsecure(true)
-	if err := PerformRequest(http.MethodGet, srv.URL+"/x", nil, nil, nil, nil, nil, ""); err != nil {
+	if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/x"}); err != nil {
 		t.Fatalf("SetInsecure(true) should skip verification: %v", err)
 	}
 
 	SetInsecure(false)
-	if err := PerformRequest(http.MethodGet, srv.URL+"/x", nil, nil, nil, nil, nil, ""); err == nil {
+	if err := PerformRequest(Request{Method: http.MethodGet, URL: srv.URL + "/x"}); err == nil {
 		t.Fatal("expected a certificate error after SetInsecure(false)")
 	}
 }
