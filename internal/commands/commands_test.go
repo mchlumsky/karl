@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -349,7 +350,7 @@ func TestFlagOriginMap(t *testing.T) {
 		{Name: "X-Api-Key"},
 		{Name: "min_price"},
 	}
-	got := flagOriginMap(params, "h-")
+	got := flagOriginMap(params, uniqueFlagNames(params, "h-"))
 	want := map[string]string{
 		"h-x-api-key": "X-Api-Key",
 		"h-min-price": "min_price",
@@ -2145,5 +2146,109 @@ func TestRequiredFlagMarkedInUsage(t *testing.T) {
 	}
 	if strings.Contains(f.Usage, "(required)") {
 		t.Errorf("optional flag usage %q should not be marked (required)", f.Usage)
+	}
+}
+
+// syntheticDoc is a minimal spec.SpecDoc implementation for tests that need
+// precise control over the generated commands.
+type syntheticDoc struct {
+	items []spec.PathItem
+}
+
+func (d syntheticDoc) Kind() string               { return "synthetic" }
+func (d syntheticDoc) PathItems() []spec.PathItem { return d.items }
+func (d syntheticDoc) BaseURL() string            { return "" }
+
+// TestFlagNameCollisionsGetUniqueNames verifies that parameter names which
+// sanitize to the same flag name get distinct flags (numeric suffix), and that
+// each flag routes to its own parameter in the request.
+func TestFlagNameCollisionsGetUniqueNames(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusOK, ""))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+
+	doc := syntheticDoc{items: []spec.PathItem{{
+		Path:      "/things",
+		Method:    "GET",
+		Operation: spec.Operation{OperationID: "listThings"},
+		Parameters: map[string][]spec.Param{
+			"query": {{Name: "filter"}, {Name: "Filter"}},
+		},
+	}}}
+	cmds, err := CreateCommands(doc, Options{})
+	if err != nil {
+		t.Fatalf("CreateCommands failed: %v", err)
+	}
+	cmd := findCmd(t, cmds, "list-things")
+
+	if cmd.Flags().Lookup("q-filter") == nil {
+		t.Fatal("--q-filter not found")
+	}
+	if cmd.Flags().Lookup("q-filter-2") == nil {
+		t.Fatal("--q-filter-2 not found (colliding names must get distinct flags)")
+	}
+
+	if err := runCommand(t, cmd, "--q-filter", "one", "--q-filter-2", "two"); err != nil {
+		t.Fatalf("command failed: %v", err)
+	}
+	q, err := url.ParseQuery(rr.last(t).query)
+	if err != nil {
+		t.Fatalf("query %q is not parseable: %v", rr.last(t).query, err)
+	}
+	if got := q.Get("filter"); got != "one" {
+		t.Errorf("filter = %q, want %q", got, "one")
+	}
+	if got := q.Get("Filter"); got != "two" {
+		t.Errorf("Filter = %q, want %q", got, "two")
+	}
+}
+
+// TestCommandNameCollisionsGetUniqueNames verifies that operations whose
+// generated command names collide get distinct names, and the rename is
+// logged under verbose mode.
+func TestCommandNameCollisionsGetUniqueNames(t *testing.T) {
+	var buf bytes.Buffer
+	logging.SetOutput(&buf)
+	origVerbose := logging.Verbose()
+	t.Cleanup(func() {
+		logging.SetOutput(os.Stderr)
+		logging.SetVerbose(origVerbose)
+	})
+	logging.SetVerbose(true)
+
+	doc := syntheticDoc{items: []spec.PathItem{
+		{
+			Path:      "/users/{userID}",
+			Method:    "GET",
+			Operation: spec.Operation{OperationID: "getUser"},
+			Parameters: map[string][]spec.Param{
+				"path": {{Name: "userID", Required: true}},
+			},
+		},
+		{
+			// Same command name as above once kebab-cased.
+			Path:      "/users/{userID}/activate",
+			Method:    "POST",
+			Operation: spec.Operation{OperationID: "get-user"},
+			Parameters: map[string][]spec.Param{
+				"path": {{Name: "userID", Required: true}},
+			},
+		},
+	}}
+	cmds, err := CreateCommands(doc, Options{})
+	if err != nil {
+		t.Fatalf("CreateCommands failed: %v", err)
+	}
+
+	names := make(map[string]bool)
+	for _, cmd := range cmds {
+		names[cmd.Name()] = true
+	}
+	if !names["get-user"] || !names["get-user-2"] {
+		t.Errorf("expected get-user and get-user-2, got %v", names)
+	}
+	if !strings.Contains(buf.String(), "get-user") {
+		t.Errorf("verbose output should mention the rename, got:\n%s", buf.String())
 	}
 }

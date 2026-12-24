@@ -1,0 +1,28 @@
+swagger: "2.0"
+info:
+  title: Path item $ref fixture
+  version: "1.0"
+host: api.example.com
+schemes:
+  - https
+paths:
+  /widgets/{widgetId}:
+    get:
+      operationId: getWidget
+      parameters:
+        - name: widgetId
+          in: path
+          required: true
+          type: string
+      responses:
+        "200":
+          description: ok
+  # Local $ref to the path item above: resolves and dedupes against it.
+  /alias/widget:
+    $ref: '#/paths/~1widgets~1{widgetId}'
+  # Chained local $ref: alias2 -> alias -> the real path item.
+  /alias2/widget:
+    $ref: '#/paths/~1alias~1widget'
+  # Local $ref to a path that does not exist: skipped.
+  /bad-ref:
+    $ref: '#/paths/~1nonexistent'

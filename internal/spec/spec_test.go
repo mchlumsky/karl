@@ -301,6 +301,10 @@ func TestDetectFormatEdgeCases(t *testing.T) {
 		{"JSON swagger", `{"swagger": "2.0", "info": {}, "paths": {}}`, "swagger", false},
 		{"JSON unrecognized", `{"foo": 1}`, "unknown", true},
 		{"YAML openapi with leading comment", "# comment\nopenapi: 3.0.0\ninfo:\n  title: t\n", "openapi", false},
+		{"YAML openapi key not first", "info:\n  title: t\nopenapi: 3.0.0\n", "openapi", false},
+		{"YAML openapi nested is not top-level", "foo:\n  openapi: 3.0.0\n", "unknown", true},
+		{"YAML quoted openapi key", "\"openapi\": 3.0.0\n", "openapi", false},
+		{"YAML sequence root", "- a\n- b\n", "unknown", true},
 	}
 
 	for _, tt := range tests {
@@ -551,5 +555,58 @@ func BenchmarkLoadSpecOpenAPI(b *testing.B) {
 			b.Fatal(err)
 		}
 		_ = doc.PathItems()
+	}
+}
+
+// TestDedupeParamsAcrossLocations verifies that parameter deduping keys on
+// location + name: the same name repeated in one location collapses to a
+// single param, while the same name in different locations both survive.
+func TestDedupeParamsAcrossLocations(t *testing.T) {
+	doc, err := LoadSpec(context.Background(), "../../testdata/fixture-dedupe-params/openapi.yaml")
+	if err != nil {
+		t.Fatalf("failed to load spec: %v", err)
+	}
+
+	counts := make(map[string]int)
+	for _, pi := range doc.PathItems() {
+		for in, params := range pi.Parameters {
+			for _, p := range params {
+				counts[in+"/"+p.Name]++
+			}
+		}
+	}
+
+	if got := counts["query/shared"]; got != 1 {
+		t.Errorf("query/shared appears %d times, want 1 (same location collapses)", got)
+	}
+	if got := counts["header/dual"]; got != 1 {
+		t.Errorf("header/dual appears %d times, want 1", got)
+	}
+	if got := counts["query/dual"]; got != 1 {
+		t.Errorf("query/dual appears %d times, want 1 (different location survives)", got)
+	}
+}
+
+// TestSwaggerPathItemRefResolution verifies that Swagger 2.0 path items
+// referenced by local JSON pointer ($ref: '#/paths/...') are resolved and
+// deduped against their targets, while unresolvable references are skipped.
+func TestSwaggerPathItemRefResolution(t *testing.T) {
+	doc, err := LoadSpec(context.Background(), "../../testdata/fixture-swagger-path-refs/swagger.yaml")
+	if err != nil {
+		t.Fatalf("failed to load spec: %v", err)
+	}
+
+	var paths []string
+	for _, pi := range doc.PathItems() {
+		paths = append(paths, pi.Path)
+	}
+
+	// The alias and chained alias resolve to the real path item and dedupe
+	// against it; the bad ref is skipped. Exactly one path item remains.
+	if len(paths) != 1 {
+		t.Fatalf("got %d path items (%v), want exactly 1 (the resolved target)", len(paths), paths)
+	}
+	if paths[0] != "/widgets/{widgetId}" {
+		t.Errorf("resolved path = %q, want %q", paths[0], "/widgets/{widgetId}")
 	}
 }

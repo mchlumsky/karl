@@ -1,0 +1,36 @@
+openapi: 3.0.0
+info:
+  title: Parameter dedupe fixture
+  version: "1.0"
+paths:
+  /things:
+    parameters:
+      # The same name repeated in one location collapses to a single param.
+      - name: shared
+        in: query
+        schema:
+          type: string
+      - name: shared
+        in: query
+        schema:
+          type: string
+      # The same name in different locations must both survive.
+      - name: dual
+        in: header
+        schema:
+          type: string
+    get:
+      parameters:
+        # Operation-level duplicate of the path-level "shared" query param.
+        - name: shared
+          in: query
+          schema:
+            type: string
+        # Same name as the path-level header "dual", different location.
+        - name: dual
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ok

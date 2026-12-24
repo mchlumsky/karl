@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -28,36 +29,40 @@ func DetectFormat(path string) (string, error) {
 	return detectFormat(data)
 }
 
-// detectFormat determines the spec format from the specification content.
+// detectFormat determines the spec format from the specification content. It
+// parses the content as YAML (JSON is valid YAML) and looks for a version
+// marker ("openapi" or "swagger") among the top-level mapping keys, so the
+// detection does not depend on formatting, comments, or key order.
 func detectFormat(data []byte) (string, error) {
-	content := strings.TrimSpace(string(data))
-	if len(content) == 0 {
+	if len(bytes.TrimSpace(data)) == 0 {
 		return "unknown", fmt.Errorf("empty file")
 	}
 
-	// JSON formats
-	if content[0] == '{' || content[0] == '[' {
-		if strings.Contains(content, `"openapi"`) {
-			return "openapi", nil
-		}
-		if strings.Contains(content, `"swagger"`) {
-			return "swagger", nil
-		}
-		return "unknown", fmt.Errorf("unrecognized JSON format")
+	var node yaml.Node
+	if err := yaml.Unmarshal(data, &node); err != nil {
+		return "unknown", fmt.Errorf("unrecognized format (file is not valid YAML/JSON)")
 	}
 
-	// YAML: check top-level keys
-	for _, line := range strings.SplitN(content, "\n", 6) {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "openapi:") {
-			return "openapi", nil
+	root := &node
+	if root.Kind == yaml.DocumentNode {
+		if len(root.Content) == 0 {
+			return "unknown", fmt.Errorf("empty file")
 		}
-		if strings.HasPrefix(trimmed, "swagger:") {
-			return "swagger", nil
+		root = root.Content[0]
+	}
+
+	if root.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(root.Content); i += 2 {
+			switch root.Content[i].Value {
+			case "openapi":
+				return "openapi", nil
+			case "swagger":
+				return "swagger", nil
+			}
 		}
 	}
 
-	return "unknown", fmt.Errorf("unrecognized format (file likely YAML without version markers)")
+	return "unknown", fmt.Errorf("unrecognized format (no openapi or swagger version key)")
 }
 
 // LoadSpec parses the spec file at path and returns it as a SpecDoc.
@@ -195,10 +200,13 @@ func collectOpenAPIParams(doc *openapi.OpenAPI, item *openapi.PathItem, op *open
 	for _, ref := range allParamRefs {
 		p := resolveOpenAPIParameter(context.Background(), doc, ref)
 		if p != nil {
-			if seen[p.Name] {
+			// Dedupe on location + name: the same name may legitimately appear in
+			// more than one location (e.g. a header and a query parameter).
+			key := string(p.In) + "/" + p.Name
+			if seen[key] {
 				continue
 			}
-			seen[p.Name] = true
+			seen[key] = true
 
 			var schema *SchemaInfo
 			if p.Schema != nil && p.Schema.IsSchema() {
@@ -246,10 +254,24 @@ func extractPathItemsFromSwagger(doc *swagger.Swagger) []PathItem {
 	}
 
 	var items []PathItem
+	seenPaths := make(map[string]bool)
 	for path, ref := range doc.Paths.All() {
-		if ref == nil || (ref.Ref != nil && *ref.Ref != "") {
+		if ref == nil {
 			continue
 		}
+		if r := ref.GetRef(); r != "" {
+			key, item, ok := resolveSwaggerPathItemRef(doc, r)
+			if !ok {
+				continue
+			}
+			ref, path = item, key
+		}
+		// An alias and its target would otherwise produce duplicate commands;
+		// keep one entry per resolved path.
+		if seenPaths[path] {
+			continue
+		}
+		seenPaths[path] = true
 
 		for method, op := range ref.All() {
 			if op == nil {
@@ -274,6 +296,47 @@ func extractPathItemsFromSwagger(doc *swagger.Swagger) []PathItem {
 	return items
 }
 
+// resolveSwaggerPathItemRef resolves a local JSON pointer reference to a
+// Swagger 2.0 path item (e.g. "#/paths/~1widgets") against the document's
+// paths, following chained references. It returns the resolved path key and
+// path item, or found=false when the reference is external, cyclic, or points
+// at something that does not exist.
+func resolveSwaggerPathItemRef(doc *swagger.Swagger, ref string) (string, *swagger.PathItem, bool) {
+	if doc == nil || doc.Paths == nil || !strings.HasPrefix(ref, "#/paths/") {
+		return "", nil, false
+	}
+	seen := make(map[string]bool)
+	current := ref
+	for range 10 {
+		if seen[current] {
+			return "", nil, false // cyclic reference chain
+		}
+		seen[current] = true
+		key := unescapeJSONPointer(strings.TrimPrefix(current, "#/paths/"))
+		if key == "" || key[0] != '/' {
+			return "", nil, false
+		}
+		item, ok := doc.Paths.Get(key)
+		if !ok || item == nil {
+			return "", nil, false
+		}
+		r := item.GetRef()
+		if r == "" {
+			return key, item, true
+		}
+		current = r
+	}
+	return "", nil, false
+}
+
+// unescapeJSONPointer decodes an RFC 6901 JSON pointer fragment: "~1" decodes
+// to "/" and "~0" to "~". The "~1" replacement must happen before "~0" so
+// that encoded tildes survive decoding.
+func unescapeJSONPointer(s string) string {
+	s = strings.ReplaceAll(s, "~1", "/")
+	return strings.ReplaceAll(s, "~0", "~")
+}
+
 func collectSwaggerParams(doc *swagger.Swagger, pathItem *swagger.PathItem, op *swagger.Operation) map[string][]Param {
 	params := make(map[string][]Param)
 
@@ -285,10 +348,13 @@ func collectSwaggerParams(doc *swagger.Swagger, pathItem *swagger.PathItem, op *
 	for _, ref := range allParamRefs {
 		p := resolveSwaggerParameter(doc, ref)
 		if p != nil {
-			if seen[p.Name] {
+			// Dedupe on location + name: the same name may legitimately appear in
+			// more than one location (e.g. a header and a query parameter).
+			key := string(p.In) + "/" + p.Name
+			if seen[key] {
 				continue
 			}
-			seen[p.Name] = true
+			seen[key] = true
 
 			var schema *SchemaInfo
 			if p.Schema != nil && p.Schema.IsSchema() {

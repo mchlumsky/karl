@@ -36,12 +36,14 @@ type Options struct {
 // CreateCommands builds a cobra.Command for each operation in the spec.
 func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 	var cmds []*cobra.Command
+	seenCmdNames := make(map[string]bool)
 
 	for _, pi := range doc.PathItems() {
 		cmdName := commandName(pi)
 		if cmdName == "" {
 			continue
 		}
+		cmdName = uniqueCommandName(seenCmdNames, cmdName)
 
 		var pathParams []spec.Param
 		if pp, ok := pi.Parameters["path"]; ok {
@@ -80,12 +82,20 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 			use = cmdName + " " + usage
 		}
 
+		// Precompute the flag name for every parameter once, so flag
+		// registration, the origin map, and validation all agree — including
+		// when parameter names collide and get numeric suffixes.
+		flagNames := make(map[string][]string, len(flagLocations))
+		for _, loc := range flagLocations {
+			flagNames[loc.in] = uniqueFlagNames(pi.Parameters[loc.in], loc.prefix)
+		}
+
 		// Map generated flag names back to the original parameter names so that
 		// real requests use the names from the spec (e.g. "X-Api-Key"), not the
 		// lowercased/sanitized flag names.
-		headerOrigins := flagOriginMap(pi.Parameters["header"], "h-")
-		queryOrigins := flagOriginMap(pi.Parameters["query"], "q-")
-		cookieOrigins := flagOriginMap(pi.Parameters["cookie"], "c-")
+		headerOrigins := flagOriginMap(pi.Parameters["header"], flagNames["header"])
+		queryOrigins := flagOriginMap(pi.Parameters["query"], flagNames["query"])
+		cookieOrigins := flagOriginMap(pi.Parameters["cookie"], flagNames["cookie"])
 
 		cmd := &cobra.Command{
 			Use:                   use,
@@ -212,8 +222,10 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 
 		// Register one prefixed flag per parameter of each flag-able location.
 		for _, loc := range flagLocations {
-			for _, p := range pi.Parameters[loc.in] {
-				name := flagName(loc.prefix, p.Name)
+			params := pi.Parameters[loc.in]
+			names := flagNames[loc.in]
+			for i, p := range params {
+				name := names[i]
 				defaultVal := ""
 				if p.Schema != nil && len(p.Schema.Enum) > 0 {
 					defaultVal = p.Schema.Enum[0]
@@ -328,9 +340,51 @@ var flagLocations = []struct{ in, prefix string }{
 }
 
 // flagName returns the flag name karl registers for a parameter: the location
-// prefix plus the lowercased, sanitized parameter name.
+// prefix plus the lowercased, sanitized parameter name. A name that sanitizes
+// away entirely falls back to "param" so the flag always has a usable name.
 func flagName(prefix, name string) string {
-	return prefix + strings.ToLower(sanitizeFlagName(name))
+	sanitized := strings.ToLower(sanitizeFlagName(name))
+	if sanitized == "" {
+		sanitized = "param"
+	}
+	return prefix + sanitized
+}
+
+// uniqueFlagNames returns the flag name for each parameter, in order. Names
+// that collide within a location get a numeric suffix ("-2", "-3", ...), so
+// every parameter keeps its own flag even when the spec declares parameter
+// names that sanitize to the same string (e.g. "filter" and "Filter").
+func uniqueFlagNames(params []spec.Param, prefix string) []string {
+	names := make([]string, len(params))
+	seen := make(map[string]bool, len(params))
+	for i, p := range params {
+		base := flagName(prefix, p.Name)
+		name := base
+		for n := 2; seen[name]; n++ {
+			name = fmt.Sprintf("%s-%d", base, n)
+		}
+		seen[name] = true
+		names[i] = name
+	}
+	return names
+}
+
+// uniqueCommandName returns name, or a numeric-suffixed variant when name has
+// already been taken by another operation, so operations whose names collide
+// still produce distinct commands. The rename is logged under verbose mode.
+func uniqueCommandName(seen map[string]bool, name string) string {
+	if !seen[name] {
+		seen[name] = true
+		return name
+	}
+	for n := 2; ; n++ {
+		candidate := fmt.Sprintf("%s-%d", name, n)
+		if !seen[candidate] {
+			seen[candidate] = true
+			logging.Printf("command name %q is used by more than one operation; renamed one to %q", name, candidate)
+			return candidate
+		}
+	}
 }
 
 // flagUsage returns the help text for a parameter's flag, marking required
@@ -358,8 +412,10 @@ func validateParams(cmd *cobra.Command, pi spec.PathItem) error {
 	var missing []string
 	var valueErrs []error
 	for _, loc := range flagLocations {
-		for _, p := range pi.Parameters[loc.in] {
-			name := flagName(loc.prefix, p.Name)
+		params := pi.Parameters[loc.in]
+		names := uniqueFlagNames(params, loc.prefix)
+		for i, p := range params {
+			name := names[i]
 			f := cmd.Flags().Lookup(name)
 			if f == nil || !f.Changed {
 				if p.Required {
@@ -379,11 +435,12 @@ func validateParams(cmd *cobra.Command, pi spec.PathItem) error {
 }
 
 // flagOriginMap maps generated flag names (e.g. "h-x-api-key") back to the
-// original parameter names declared in the spec (e.g. "X-Api-Key").
-func flagOriginMap(params []spec.Param, prefix string) map[string]string {
+// original parameter names declared in the spec (e.g. "X-Api-Key"). names is
+// the parallel slice of flag names produced by uniqueFlagNames.
+func flagOriginMap(params []spec.Param, names []string) map[string]string {
 	m := make(map[string]string, len(params))
-	for _, p := range params {
-		m[flagName(prefix, p.Name)] = p.Name
+	for i, p := range params {
+		m[names[i]] = p.Name
 	}
 	return m
 }

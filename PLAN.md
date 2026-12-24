@@ -145,7 +145,7 @@ README update in the same commit.
 
 ## Steps
 
-- [ ] Phase 1: `--force` flag + `internal/validate` package + required/value
+- [x] Phase 1: `--force` flag + `internal/validate` package + required/value
       checks wired into generated commands; help-text markers
 - [ ] Phase 1: dedupe fix (`in+name`), Swagger `$ref` path items, robust
       `detectFormat`, flag/command name collision handling
