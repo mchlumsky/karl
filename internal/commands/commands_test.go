@@ -1983,3 +1983,167 @@ func TestNonSensitiveInjectHeaderNotMasked(t *testing.T) {
 		t.Errorf("verbose output should show the non-sensitive value:\n%s", out)
 	}
 }
+
+// mustLoadWidgetCmd builds a fresh get-widget command from the
+// parameter-schemas fixture. The fixture's get-widget operation declares a
+// required query parameter (requiredFilter), string and integer enums,
+// integer bounds, and a patterned header parameter.
+func mustLoadWidgetCmd(t *testing.T) *cobra.Command {
+	t.Helper()
+	doc, err := spec.LoadSpec(context.Background(), filepath.Join("..", "..", "testdata", "fixture-param-schemas", "openapi.yaml"))
+	if err != nil {
+		t.Fatalf("LoadSpec failed: %v", err)
+	}
+	cmds, err := CreateCommands(doc, Options{})
+	if err != nil {
+		t.Fatalf("CreateCommands failed: %v", err)
+	}
+	cmd := findCmd(t, cmds, "get-widget")
+	// Standalone commands have no root to inherit --force from; register it
+	// the way main does so validation behaves as it does in production.
+	cmd.PersistentFlags().Bool("force", false, "")
+	return cmd
+}
+
+// TestRequiredParamEnforcement verifies that a required query parameter is
+// enforced before a request is sent, and that --force bypasses the check.
+func TestRequiredParamEnforcement(t *testing.T) {
+	t.Run("missing required param fails before sending", func(t *testing.T) {
+		cmd := mustLoadWidgetCmd(t)
+		err := runCommand(t, cmd, "w-1")
+		if err == nil {
+			t.Fatal("expected error for missing required parameter")
+		}
+		if !strings.Contains(err.Error(), "--q-requiredfilter") {
+			t.Errorf("error %q should name the missing flag", err)
+		}
+	})
+
+	t.Run("all missing required params are listed at once", func(t *testing.T) {
+		doc, err := spec.LoadSpec(context.Background(), filepath.Join("..", "..", "testdata", "fixture-param-schemas", "openapi.yaml"))
+		if err != nil {
+			t.Fatalf("LoadSpec failed: %v", err)
+		}
+		cmds, err := CreateCommands(doc, Options{})
+		if err != nil {
+			t.Fatalf("CreateCommands failed: %v", err)
+		}
+		cmd := findCmd(t, cmds, "get-widget")
+		err = runCommand(t, cmd, "w-1")
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		if !strings.Contains(err.Error(), "missing required parameter: --q-requiredfilter") {
+			t.Errorf("error %q should use the singular noun for one missing param", err)
+		}
+	})
+
+	t.Run("force bypasses enforcement and sends the request", func(t *testing.T) {
+		var rr requestRecorder
+		srv := httptest.NewServer(rr.handler(http.StatusOK, `{"ok":true}`))
+		t.Cleanup(srv.Close)
+		t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+
+		cmd := mustLoadWidgetCmd(t)
+		if err := runCommand(t, cmd, "w-1", "--force"); err != nil {
+			t.Fatalf("expected success with --force, got: %v", err)
+		}
+		if rr.count() != 1 {
+			t.Errorf("expected 1 request, got %d", rr.count())
+		}
+	})
+}
+
+// TestParamValueValidation verifies that flag values are checked against the
+// spec's enum, range, and pattern constraints, and that --force skips the
+// checks.
+func TestParamValueValidation(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr []string // substrings the error must contain; nil expects success
+	}{
+		{
+			name:    "enum rejects value outside",
+			args:    []string{"w-1", "--q-requiredfilter", "x", "--q-filter", "bogus"},
+			wantErr: []string{"--q-filter", "not one of the allowed values"},
+		},
+		{
+			name:    "integer range above max",
+			args:    []string{"w-1", "--q-requiredfilter", "x", "--q-limit", "200"},
+			wantErr: []string{"above the maximum 100"},
+		},
+		{
+			name:    "non-integer value",
+			args:    []string{"w-1", "--q-requiredfilter", "x", "--q-limit", "abc"},
+			wantErr: []string{"is not an integer"},
+		},
+		{
+			name:    "pattern violation",
+			args:    []string{"w-1", "--q-requiredfilter", "x", "--h-x-request-id", "BAD!"},
+			wantErr: []string{"does not match the required pattern"},
+		},
+		{
+			name: "valid values pass",
+			args: []string{"w-1", "--q-requiredfilter", "x", "--q-filter", "open", "--q-limit", "50", "--h-x-request-id", "abc-123"},
+		},
+		{
+			name: "force bypasses every check",
+			args: []string{"w-1", "--q-filter", "bogus", "--q-limit", "999", "--h-x-request-id", "BAD!", "--force"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var rr requestRecorder
+			srv := httptest.NewServer(rr.handler(http.StatusOK, `{"ok":true}`))
+			t.Cleanup(srv.Close)
+			t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+
+			cmd := mustLoadWidgetCmd(t)
+			err := runCommand(t, cmd, tt.args...)
+			if tt.wantErr == nil {
+				if err != nil {
+					t.Fatalf("expected success, got error: %v", err)
+				}
+				if rr.count() != 1 {
+					t.Errorf("expected 1 request, got %d", rr.count())
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("expected error, got success")
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q should contain %q", err, want)
+				}
+			}
+			if rr.count() != 0 {
+				t.Errorf("expected no requests, got %d", rr.count())
+			}
+		})
+	}
+}
+
+// TestRequiredFlagMarkedInUsage verifies that required parameters are marked
+// as such in the flag help text, and that optional ones are not.
+func TestRequiredFlagMarkedInUsage(t *testing.T) {
+	cmd := mustLoadWidgetCmd(t)
+
+	f := cmd.Flags().Lookup("q-requiredfilter")
+	if f == nil {
+		t.Fatal("--q-requiredfilter not found")
+	}
+	if !strings.Contains(f.Usage, "(required)") {
+		t.Errorf("required flag usage %q should be marked (required)", f.Usage)
+	}
+
+	f = cmd.Flags().Lookup("q-filter")
+	if f == nil {
+		t.Fatal("--q-filter not found")
+	}
+	if strings.Contains(f.Usage, "(required)") {
+		t.Errorf("optional flag usage %q should not be marked (required)", f.Usage)
+	}
+}

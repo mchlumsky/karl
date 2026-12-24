@@ -79,6 +79,19 @@ command line as follows:
 Flag names are lowercased and sanitized to `[a-zA-Z0-9-]` (underscores become
 hyphens).
 
+### Parameter validation
+
+Before sending a request, karl checks the values you supplied against the
+constraints the spec declares:
+
+- **Required** query, header, and cookie parameters must be provided; missing
+  ones are reported together in a single error.
+- **enum**, **pattern**, and numeric **minimum/maximum** constraints are
+  enforced on flag values.
+
+The global `--force` flag skips all client-side validation and sends the
+request exactly as given.
+
 ## Making requests
 
 - **GET, HEAD, DELETE, OPTIONS, TRACE** are executed as real HTTP requests.

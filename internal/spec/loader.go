@@ -577,6 +577,7 @@ func extractSchemaFromJSONSchema(schema *oas3.Schema) *SchemaInfo {
 	}
 
 	s := &SchemaInfo{}
+	s.JSONType = body.TypeName(schema)
 	if schema.Format != nil {
 		s.Format = *schema.Format
 	}

@@ -49,7 +49,7 @@ func BuildBodySchema(s *oas3.Schema, view SchemaView) *BodySchema {
 	}
 
 	bs := &BodySchema{
-		TypeName: schemaTypeName(s),
+		TypeName: TypeName(s),
 		Format:   helpers.PointerOr(s.Format, ""),
 	}
 
@@ -126,10 +126,10 @@ func (bs *BodySchema) mergeProps(other *BodySchema) {
 	}
 }
 
-// schemaTypeName extracts the primary type name from a schema's type field.
+// TypeName extracts the primary type name from a schema's type field.
 // OpenAPI 3.1 allows type to be an array (e.g. ["string", "null"]); the first
 // non-"null" entry is used.
-func schemaTypeName(s *oas3.Schema) string {
+func TypeName(s *oas3.Schema) string {
 	if s == nil || s.Type == nil {
 		return ""
 	}

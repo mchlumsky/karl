@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"karl/internal/inject"
 	"karl/internal/logging"
 	"karl/internal/spec"
+	"karl/internal/validate"
 )
 
 // Options carries the per-API settings that apply to every command karl
@@ -130,6 +132,10 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 					}
 				})
 
+				if err := validateParams(cmd, pi); err != nil {
+					return err
+				}
+
 				if httpclient.SupportsExecution(pi.Method) {
 					if err := applyInjectedHeaders(headerFlags, opts.Inject); err != nil {
 						return err
@@ -204,37 +210,16 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 			},
 		}
 
-		// Add --h-* flags for header parameters
-		for _, p := range pi.Parameters["header"] {
-			flagName := "h-" + strings.ToLower(sanitizeFlagName(p.Name))
-			defaultVal := ""
-			if p.Schema != nil && len(p.Schema.Enum) > 0 {
-				defaultVal = p.Schema.Enum[0]
+		// Register one prefixed flag per parameter of each flag-able location.
+		for _, loc := range flagLocations {
+			for _, p := range pi.Parameters[loc.in] {
+				name := flagName(loc.prefix, p.Name)
+				defaultVal := ""
+				if p.Schema != nil && len(p.Schema.Enum) > 0 {
+					defaultVal = p.Schema.Enum[0]
+				}
+				cmd.Flags().String(name, defaultVal, flagUsage(p.Desc, p.Required))
 			}
-			cmd.Flags().String(flagName, defaultVal, p.Desc)
-			_ = p.Required
-		}
-
-		// Add --q-* flags for query parameters
-		for _, p := range pi.Parameters["query"] {
-			flagName := "q-" + strings.ToLower(sanitizeFlagName(p.Name))
-			defaultVal := ""
-			if p.Schema != nil && len(p.Schema.Enum) > 0 {
-				defaultVal = p.Schema.Enum[0]
-			}
-			cmd.Flags().String(flagName, defaultVal, p.Desc)
-			_ = p.Required
-		}
-
-		// Add --c-* flags for cookie parameters
-		for _, p := range pi.Parameters["cookie"] {
-			flagName := "c-" + strings.ToLower(sanitizeFlagName(p.Name))
-			defaultVal := ""
-			if p.Schema != nil && len(p.Schema.Enum) > 0 {
-				defaultVal = p.Schema.Enum[0]
-			}
-			cmd.Flags().String(flagName, defaultVal, p.Desc)
-			_ = p.Required
 		}
 
 		// Set path params as positional
@@ -330,12 +315,75 @@ func fetchEditBody(pi spec.PathItem, fullURL string, headerFlags, cookieFlags ma
 	return bodyBytes, sendType, nil
 }
 
+// forceFlag names the global flag that skips karl's client-side validation of
+// generated commands (required parameters, enum, pattern, numeric bounds).
+const forceFlag = "force"
+
+// flagLocations lists the parameter locations that become prefixed flags, in
+// the order they are validated.
+var flagLocations = []struct{ in, prefix string }{
+	{"header", "h-"},
+	{"query", "q-"},
+	{"cookie", "c-"},
+}
+
+// flagName returns the flag name karl registers for a parameter: the location
+// prefix plus the lowercased, sanitized parameter name.
+func flagName(prefix, name string) string {
+	return prefix + strings.ToLower(sanitizeFlagName(name))
+}
+
+// flagUsage returns the help text for a parameter's flag, marking required
+// parameters so the requirement is visible in help output. pflag's own
+// MarkRequired is not used because it fires before RunE and cannot honor
+// --force.
+func flagUsage(desc string, required bool) string {
+	if !required {
+		return desc
+	}
+	if desc == "" {
+		return "(required)"
+	}
+	return desc + " (required)"
+}
+
+// validateParams enforces the spec's constraints on the flags the user set:
+// required presence and per-value constraints (enum, pattern, numeric
+// bounds). The --force flag skips validation entirely so the request is sent
+// exactly as given.
+func validateParams(cmd *cobra.Command, pi spec.PathItem) error {
+	if force, err := cmd.Flags().GetBool(forceFlag); err == nil && force {
+		return nil
+	}
+	var missing []string
+	var valueErrs []error
+	for _, loc := range flagLocations {
+		for _, p := range pi.Parameters[loc.in] {
+			name := flagName(loc.prefix, p.Name)
+			f := cmd.Flags().Lookup(name)
+			if f == nil || !f.Changed {
+				if p.Required {
+					missing = append(missing, "--"+name)
+				}
+				continue
+			}
+			if err := validate.Value("--"+name, p.Schema, f.Value.String()); err != nil {
+				valueErrs = append(valueErrs, err)
+			}
+		}
+	}
+	// Report every problem at once: missing required parameters first, then
+	// value violations. errors.Join skips nil entries, so the combination is
+	// nil exactly when there is nothing to report.
+	return errors.Join(append([]error{validate.Required(missing)}, valueErrs...)...)
+}
+
 // flagOriginMap maps generated flag names (e.g. "h-x-api-key") back to the
 // original parameter names declared in the spec (e.g. "X-Api-Key").
 func flagOriginMap(params []spec.Param, prefix string) map[string]string {
 	m := make(map[string]string, len(params))
 	for _, p := range params {
-		m[prefix+strings.ToLower(sanitizeFlagName(p.Name))] = p.Name
+		m[flagName(prefix, p.Name)] = p.Name
 	}
 	return m
 }

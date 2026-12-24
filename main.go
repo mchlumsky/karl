@@ -101,6 +101,12 @@ headers, verbose diagnostics, output formats, and environment variables.`,
 	// PersistentPreRunE, before any generated command runs.
 	rootCmd.PersistentFlags().Bool("verbose", false, "print diagnostics to stderr")
 
+	// The --force flag skips karl's client-side validation of generated
+	// commands: required parameters, enum membership, patterns, and numeric
+	// bounds are all sent exactly as given. Generated commands read it from
+	// their (inherited) flag set during RunE.
+	rootCmd.PersistentFlags().Bool("force", false, "skip client-side validation of parameters (required, enum, pattern, range) and send the request as given")
+
 	// The --output-format flag chooses the format of the response body karl
 	// writes to stdout: "json" writes the response body to stdout pretty-printed
 	// so it can be piped into other tools; "yaml" converts it to YAML. Diagnostics
