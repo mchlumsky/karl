@@ -2325,3 +2325,115 @@ func TestDryRunStillValidatesParams(t *testing.T) {
 		t.Errorf("--dry-run sent %d request(s), want 0", rr.count())
 	}
 }
+
+// TestArrayQueryParamSentAsRepeatedKeys verifies that a query parameter
+// declared as type: array gets a repeatable flag, and that each occurrence is
+// sent as a separate, repeated query key (the OpenAPI default for arrays
+// without a style/explode override).
+func TestArrayQueryParamSentAsRepeatedKeys(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusOK, "{}"))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+
+	cmd := mustLoadWidgetCmd(t)
+
+	// The array-typed query parameter should be registered as a repeatable flag.
+	f := cmd.Flags().Lookup("q-tags")
+	if f == nil {
+		t.Fatal("--q-tags not found")
+	}
+	if f.Value.Type() != "stringArray" {
+		t.Errorf("q-tags flag type = %q, want stringArray", f.Value.Type())
+	}
+
+	if err := runCommand(t, cmd, "w-1", "--q-requiredfilter=all", "--q-tags=alpha", "--q-tags=beta"); err != nil {
+		t.Fatalf("command failed: %v", err)
+	}
+	if rr.count() != 1 {
+		t.Fatalf("expected 1 request, got %d", rr.count())
+	}
+	q := rr.last(t).query
+	// url.Values.Encode sorts by key and keeps a key's values in order, so the
+	// repeated keys must appear adjacently, in the order given.
+	if !strings.Contains(q, "tags=alpha&tags=beta") {
+		t.Errorf("query %q missing repeated tags keys", q)
+	}
+}
+
+// TestInjectQueryParam verifies that a rule with into: query injects its
+// command's output as a query parameter.
+func TestInjectQueryParam(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusOK, ""))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, "")
+
+	doc, err := spec.LoadSpec(context.Background(), filepath.Join("..", "..", "testdata", "fixture-openapi-3.0", "openapi.yaml"))
+	if err != nil {
+		t.Fatalf("LoadSpec failed: %v", err)
+	}
+
+	opts := Options{
+		BaseURL: srv.URL,
+		Inject: []config.InjectRule{{
+			Command: []string{"sh", "-c", "echo acme"},
+			Into:    "query",
+			Name:    "tenant",
+		}},
+	}
+	cmds, err := CreateCommands(doc, opts)
+	if err != nil {
+		t.Fatalf("CreateCommands failed: %v", err)
+	}
+	cmd := findCmd(t, cmds, "get-books-by-book-id")
+
+	if err := runCommand(t, cmd, "abc"); err != nil {
+		t.Fatalf("command failed: %v", err)
+	}
+	if rr.count() != 1 {
+		t.Fatalf("expected 1 request, got %d", rr.count())
+	}
+	if q := rr.last(t).query; !strings.Contains(q, "tenant=acme") {
+		t.Errorf("query %q missing injected tenant=acme", q)
+	}
+}
+
+// TestInjectedQueryParamFlagPrecedence verifies that an explicit --q-* flag
+// wins over the injected value for the same query parameter name.
+func TestInjectedQueryParamFlagPrecedence(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusOK, ""))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, "")
+
+	doc, err := spec.LoadSpec(context.Background(), filepath.Join("..", "..", "testdata", "fixture-openapi-3.0", "openapi.yaml"))
+	if err != nil {
+		t.Fatalf("LoadSpec failed: %v", err)
+	}
+
+	opts := Options{
+		BaseURL: srv.URL,
+		Inject: []config.InjectRule{{
+			Command: []string{"sh", "-c", "echo injected-author"},
+			Into:    "query",
+			Name:    "author", // a query parameter the spec declares, so --q-author exists
+		}},
+	}
+	cmds, err := CreateCommands(doc, opts)
+	if err != nil {
+		t.Fatalf("CreateCommands failed: %v", err)
+	}
+	cmd := findCmd(t, cmds, "list-books")
+
+	if err := runCommand(t, cmd, "--q-author=explicit"); err != nil {
+		t.Fatalf("command failed: %v", err)
+	}
+	q := rr.last(t).query
+	if strings.Contains(q, "author=injected-author") {
+		t.Errorf("query %q should not carry the injected value when the flag is set", q)
+	}
+	if !strings.Contains(q, "author=explicit") {
+		t.Errorf("query %q missing author=explicit", q)
+	}
+}

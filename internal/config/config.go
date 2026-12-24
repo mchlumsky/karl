@@ -173,8 +173,8 @@ type InjectRule struct {
 	// used as the argv as-is, without a shell.
 	Command []string `mapstructure:"command"`
 	// Into names the part of the request the command output is injected
-	// into. It defaults to "header"; "query" and "path" are recognized but
-	// rejected as not yet supported.
+	// into. It defaults to "header"; "query" is also supported. "path"
+	// is recognized but rejected as not yet supported.
 	Into string `mapstructure:"into"`
 	// Name is the header name the command output becomes the value of.
 	Name string `mapstructure:"name"`
@@ -437,11 +437,9 @@ func validateInjectRules(api *API, index int, path string) error {
 			into = "header"
 		}
 		switch into {
-		case "header":
-		case "query", "path":
-			return fmt.Errorf("%s declares into: %s, which is not supported yet", where, into)
+		case "header", "query":
 		default:
-			return fmt.Errorf("%s declares unsupported into %q (supported: header)", where, into)
+			return fmt.Errorf("%s declares unsupported into %q (supported: header, query)", where, into)
 		}
 		rule.Into = into
 
@@ -450,7 +448,7 @@ func validateInjectRules(api *API, index int, path string) error {
 			return fmt.Errorf("%s is missing name", where)
 		}
 		if strings.ContainsAny(name, " \t\r\n") {
-			return fmt.Errorf("%s declares invalid name %q: a header name must not contain whitespace", where, name)
+			return fmt.Errorf("%s declares invalid name %q: a header or query name must not contain whitespace", where, name)
 		}
 		rule.Name = name
 	}

@@ -34,6 +34,9 @@ type SchemaInfo struct {
 	Pattern  string
 	MinMax   *MinMaxInfo
 	Enum     []string
+	// IsArray reports whether the schema declares type: array. Array-typed
+	// query parameters get a repeatable flag, sent as repeated query keys.
+	IsArray bool
 }
 
 // MinMaxInfo holds the numeric bounds declared by a parameter's schema.

@@ -581,6 +581,28 @@ func TestLoadInject(t *testing.T) {
 			t.Error("Sensitive = true, want false when absent")
 		}
 	})
+
+	t.Run("into: query is accepted", func(t *testing.T) {
+		dir := isolate(t)
+		writeFile(t, filepath.Join(dir, "openapi.yaml"), spec)
+		writeFile(t, filepath.Join(dir, ProjectConfigFile), "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    inject:\n      - command: \"echo acme\"\n        into: QUERY\n        name: tenant\n")
+
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(cfg.APIs) != 1 || len(cfg.APIs[0].Inject) != 1 {
+			t.Fatalf("APIs = %+v, want one entry with one rule", cfg.APIs)
+		}
+		rule := cfg.APIs[0].Inject[0]
+		// The into value is normalized to lower case at load time.
+		if rule.Into != "query" {
+			t.Errorf("Into = %q, want query", rule.Into)
+		}
+		if rule.Name != "tenant" {
+			t.Errorf("Name = %q, want tenant", rule.Name)
+		}
+	})
 }
 
 func TestLoadRejectsBadAPIs(t *testing.T) {
@@ -707,9 +729,9 @@ func TestLoadRejectsBadAPIs(t *testing.T) {
 		},
 		{
 			name:        "inject rule with not-yet-supported into",
-			content:     "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    inject:\n      - command: \"echo t\"\n        into: query\n        name: tenant\n",
+			content:     "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    inject:\n      - command: \"echo t\"\n        into: path\n        name: tenant\n",
 			setupSpecs:  true,
-			wantErrPart: "not supported yet",
+			wantErrPart: "unsupported into",
 		},
 		{
 			name:        "inject rule with whitespace in name",

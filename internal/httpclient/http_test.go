@@ -585,3 +585,98 @@ func TestUserAgent(t *testing.T) {
 		t.Errorf("User-Agent = %q, want the override removed", gotUA)
 	}
 }
+
+// TestSetInsecureSkipsTLSVerification verifies that --insecure lets requests
+// reach a server with an untrusted certificate, and that turning it back off
+// restores verification.
+func TestSetInsecureSkipsTLSVerification(t *testing.T) {
+	origTransport := httpClient.Transport
+	t.Cleanup(func() { httpClient.Transport = origTransport })
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(srv.Close)
+
+	// Without the insecure transport the self-signed certificate is rejected.
+	if err := PerformRequest(http.MethodGet, srv.URL+"/x", nil, nil, nil, nil, nil, ""); err == nil {
+		t.Fatal("expected a certificate error without SetInsecure(true)")
+	}
+
+	SetInsecure(true)
+	if err := PerformRequest(http.MethodGet, srv.URL+"/x", nil, nil, nil, nil, nil, ""); err != nil {
+		t.Fatalf("SetInsecure(true) should skip verification: %v", err)
+	}
+
+	SetInsecure(false)
+	if err := PerformRequest(http.MethodGet, srv.URL+"/x", nil, nil, nil, nil, nil, ""); err == nil {
+		t.Fatal("expected a certificate error after SetInsecure(false)")
+	}
+}
+
+// TestFetchResourceConditional verifies that conditional headers are sent and
+// that a 304 response is reported as NotModified with the cached validators.
+func TestFetchResourceConditional(t *testing.T) {
+	var gotIfNoneMatch string
+	var gotIfModifiedSince string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotIfNoneMatch = r.Header.Get("If-None-Match")
+		gotIfModifiedSince = r.Header.Get("If-Modified-Since")
+		if gotIfNoneMatch == `"v1"` || gotIfModifiedSince == "Mon, 01 Jan 2024 00:00:00 GMT" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		w.Header().Set("Last-Modified", "Mon, 01 Jan 2024 00:00:00 GMT")
+		w.Header().Set("Content-Type", "application/yaml")
+		_, _ = io.WriteString(w, "openapi: 3.0.0")
+	}))
+	t.Cleanup(srv.Close)
+
+	// First fetch: unconditional; the body and the validators come back.
+	res, err := FetchResourceConditional(srv.URL+"/openapi.yaml", nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("first fetch failed: %v", err)
+	}
+	if res.NotModified {
+		t.Error("first fetch should not report NotModified")
+	}
+	if string(res.Body) != "openapi: 3.0.0" {
+		t.Errorf("body = %q, want the response body", res.Body)
+	}
+	if res.ETag != `"v1"` {
+		t.Errorf("ETag = %q, want %q", res.ETag, `"v1"`)
+	}
+	if res.LastModified != "Mon, 01 Jan 2024 00:00:00 GMT" {
+		t.Errorf("Last-Modified = %q", res.LastModified)
+	}
+
+	// Second fetch: conditional on the ETag; the server answers 304.
+	cond := map[string]string{"If-None-Match": res.ETag}
+	res2, err := FetchResourceConditional(srv.URL+"/openapi.yaml", nil, nil, nil, cond)
+	if err != nil {
+		t.Fatalf("conditional fetch failed: %v", err)
+	}
+	if !res2.NotModified {
+		t.Error("conditional fetch should report NotModified")
+	}
+	if res2.Body != nil {
+		t.Errorf("304 response should have no body, got %q", res2.Body)
+	}
+	if gotIfNoneMatch != `"v1"` {
+		t.Errorf("If-None-Match = %q, want %q", gotIfNoneMatch, `"v1"`)
+	}
+
+	// Third fetch: conditional on Last-Modified only; also 304.
+	condLM := map[string]string{"If-Modified-Since": "Mon, 01 Jan 2024 00:00:00 GMT"}
+	res3, err := FetchResourceConditional(srv.URL+"/openapi.yaml", nil, nil, nil, condLM)
+	if err != nil {
+		t.Fatalf("Last-Modified conditional fetch failed: %v", err)
+	}
+	if !res3.NotModified {
+		t.Error("Last-Modified conditional fetch should report NotModified")
+	}
+	if gotIfModifiedSince != "Mon, 01 Jan 2024 00:00:00 GMT" {
+		t.Errorf("If-Modified-Since = %q", gotIfModifiedSince)
+	}
+}

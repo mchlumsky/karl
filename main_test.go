@@ -507,4 +507,106 @@ func TestLoadSpecDocRemoteSpec(t *testing.T) {
 			t.Errorf("server received %d requests, want 2", requests)
 		}
 	})
+
+	t.Run("a stale entry is revalidated with conditional headers", func(t *testing.T) {
+		t.Setenv(cache.EnvXDGCacheHome, t.TempDir())
+		var requests int
+		var gotIfNoneMatch string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			gotIfNoneMatch = r.Header.Get("If-None-Match")
+			if gotIfNoneMatch == `"v1"` {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			w.Header().Set("ETag", `"v1"`)
+			_, _ = io.WriteString(w, remoteSpecYAML)
+		}))
+		t.Cleanup(srv.Close)
+
+		api := &config.API{Name: "remote", Spec: srv.URL + "/openapi.yaml", CacheTTL: time.Hour}
+
+		// First fetch: unconditional; caches the body and the ETag.
+		doc, err := loadSpecDoc(context.Background(), api.Spec, api)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(doc.PathItems()) == 0 {
+			t.Fatal("fetched spec yielded no path items")
+		}
+
+		// Age the cached entry past the TTL so the next load revalidates.
+		p, err := cache.Path(api.Spec)
+		if err != nil {
+			t.Fatalf("resolving the cache path: %v", err)
+		}
+		past := time.Now().Add(-2 * time.Hour)
+		if err := os.Chtimes(p, past, past); err != nil {
+			t.Fatalf("aging the cache entry: %v", err)
+		}
+
+		// Second fetch: conditional; the server answers 304 and karl reuses the
+		// cached bytes without transferring the body again.
+		doc, err = loadSpecDoc(context.Background(), api.Spec, api)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if requests != 2 {
+			t.Errorf("server received %d requests, want 2", requests)
+		}
+		if gotIfNoneMatch != `"v1"` {
+			t.Errorf("revalidation sent If-None-Match %q, want %q", gotIfNoneMatch, `"v1"`)
+		}
+		if len(doc.PathItems()) == 0 {
+			t.Error("revalidated spec yielded no path items")
+		}
+	})
+
+	t.Run("a 304 with no cached entry falls back to a full fetch", func(t *testing.T) {
+		t.Setenv(cache.EnvXDGCacheHome, t.TempDir())
+		var requests int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			if r.Header.Get("If-None-Match") == `"v1"` {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			w.Header().Set("ETag", `"v1"`)
+			_, _ = io.WriteString(w, remoteSpecYAML)
+		}))
+		t.Cleanup(srv.Close)
+
+		api := &config.API{Name: "remote", Spec: srv.URL + "/openapi.yaml", CacheTTL: time.Hour}
+
+		// First fetch caches the entry and the validators.
+		if _, err := loadSpecDoc(context.Background(), api.Spec, api); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if requests != 1 {
+			t.Fatalf("server received %d requests, want 1", requests)
+		}
+
+		// Remove the cached entry but leave the validators sidecar behind.
+		p, err := cache.Path(api.Spec)
+		if err != nil {
+			t.Fatalf("resolving the cache path: %v", err)
+		}
+		if err := os.Remove(p); err != nil {
+			t.Fatalf("removing the cached entry: %v", err)
+		}
+
+		// The server answers 304; with no entry to refresh, karl must fall back
+		// to fetching the spec in full: one conditional request and one full.
+		requests = 0
+		doc, err := loadSpecDoc(context.Background(), api.Spec, api)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if requests != 2 {
+			t.Errorf("server received %d requests, want 2", requests)
+		}
+		if len(doc.PathItems()) == 0 {
+			t.Error("fallback fetch yielded no path items")
+		}
+	})
 }

@@ -149,9 +149,9 @@ README update in the same commit.
       checks wired into generated commands; help-text markers
 - [x] Phase 1: dedupe fix (`in+name`), Swagger `$ref` path items, robust
       `detectFormat`, flag/command name collision handling
-- [ ] Phase 2: stderr warning on spec load failure; `--dry-run`; truncated body
+- [x] Phase 2: stderr warning on spec load failure; `--dry-run`; truncated body
       in non-2xx errors; User-Agent
-- [ ] Phase 3: array query params; `into: query` injection; `--insecure`;
+- [x] Phase 3: array query params; `into: query` injection; `--insecure`;
       conditional spec fetching (ETag)
 - [ ] Phase 4: PerformRequest struct refactor; dead code; .gitignore/doc fixes;
       fuzz tests; CI race job

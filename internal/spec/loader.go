@@ -360,7 +360,7 @@ func collectSwaggerParams(doc *swagger.Swagger, pathItem *swagger.PathItem, op *
 			if p.Schema != nil && p.Schema.IsSchema() {
 				schema = extractSchemaFromJSONSchema(p.Schema.GetSchema())
 			} else if p.Type != nil {
-				schema = &SchemaInfo{JSONType: *p.Type, Format: helpers.PointerOr(p.Format, "")}
+				schema = &SchemaInfo{JSONType: *p.Type, Format: helpers.PointerOr(p.Format, ""), IsArray: *p.Type == "array"}
 			}
 
 			// Swagger 2.0 keeps enum values at the parameter level, not in a schema.
@@ -644,6 +644,7 @@ func extractSchemaFromJSONSchema(schema *oas3.Schema) *SchemaInfo {
 
 	s := &SchemaInfo{}
 	s.JSONType = body.TypeName(schema)
+	s.IsArray = s.JSONType == "array"
 	if schema.Format != nil {
 		s.Format = *schema.Format
 	}

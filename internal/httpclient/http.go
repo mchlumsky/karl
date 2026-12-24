@@ -2,6 +2,7 @@ package httpclient
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -50,6 +51,20 @@ func applyUserAgent(req *http.Request) {
 // karl/internal/config).
 func SetTimeout(d time.Duration) {
 	httpClient.Timeout = d
+}
+
+// SetInsecure configures the HTTP client to skip TLS certificate verification
+// when insecure is true (the --insecure flag). It clones the default
+// transport, so proxy settings from the environment (HTTP_PROXY,
+// HTTPS_PROXY, NO_PROXY) keep working.
+func SetInsecure(insecure bool) {
+	tr, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return
+	}
+	cloned := tr.Clone()
+	cloned.TLSClientConfig = &tls.Config{InsecureSkipVerify: insecure}
+	httpClient.Transport = cloned
 }
 
 // SupportsExecution reports whether karl issues a real HTTP request for the
@@ -192,13 +207,15 @@ func prettyJSON(data []byte) []byte {
 }
 
 // PerformRequest executes an HTTP request and prints the response. The body,
-// when non-empty, is sent as-is with the given Content-Type. The sensitive map
+// when non-empty, is sent as-is with the given Content-Type. Query parameters
+// are sent as repeated URL keys when a name maps to more than one value (the
+// OpenAPI default for array-typed query parameters). The sensitive map
 // names the headers whose values must be masked in the diagnostic output. When
 // the output format is json or yaml (see SetOutputFormat), the response body is
 // also written to stdout (yaml converts the body to YAML first). It returns an
 // error for transport failures and for non-2xx/3xx responses so the CLI exits
 // non-zero on failure.
-func PerformRequest(method, requestURL string, headers, query, cookies map[string]string, sensitive map[string]bool, body []byte, contentType string) error {
+func PerformRequest(method, requestURL string, headers map[string]string, query map[string][]string, cookies map[string]string, sensitive map[string]bool, body []byte, contentType string) error {
 	var bodyReader io.Reader
 	if len(body) > 0 {
 		bodyReader = bytes.NewReader(body)
@@ -223,8 +240,10 @@ func PerformRequest(method, requestURL string, headers, query, cookies map[strin
 
 	if len(query) > 0 {
 		q := req.URL.Query()
-		for name, value := range query {
-			q.Set(name, value)
+		for name, values := range query {
+			for _, value := range values {
+				q.Add(name, value)
+			}
 		}
 		req.URL.RawQuery = q.Encode()
 	}
@@ -263,14 +282,54 @@ func PerformRequest(method, requestURL string, headers, query, cookies map[strin
 // sensitive map names the headers whose values must be masked in the diagnostic
 // output. It returns the response body and its Content-Type, and an error for
 // transport failures and non-2xx/3xx responses.
+// FetchResult holds the outcome of a FetchResourceConditional call.
+type FetchResult struct {
+	// Body is the response body. It is nil when the server answered
+	// 304 Not Modified.
+	Body []byte
+	// ContentType is the response's Content-Type header ("" for 304).
+	ContentType string
+	// NotModified reports whether the server answered 304 Not Modified.
+	NotModified bool
+	// ETag and LastModified are the response's validator headers, for
+	// storing next to a cached body so later fetches can be conditional.
+	ETag         string
+	LastModified string
+}
+
+// FetchResource fetches requestURL with the given headers and cookies and
+// returns the response body and its Content-Type. It returns an error for
+// transport failures and for responses with a status of 400 or higher.
 func FetchResource(requestURL string, headers, cookies map[string]string, sensitive map[string]bool) ([]byte, string, error) {
+	res, err := fetchResource(requestURL, headers, cookies, sensitive, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	return res.Body, res.ContentType, nil
+}
+
+// FetchResourceConditional fetches requestURL with a conditional GET: the
+// headers in cond are sent as-is (e.g. If-None-Match, If-Modified-Since),
+// letting the server answer 304 Not Modified when the cached copy is still
+// current. The result always carries the response's validator headers so they
+// can be stored next to the cached body.
+func FetchResourceConditional(requestURL string, headers, cookies map[string]string, sensitive map[string]bool, cond map[string]string) (FetchResult, error) {
+	return fetchResource(requestURL, headers, cookies, sensitive, cond)
+}
+
+// fetchResource performs the GET request shared by FetchResource and
+// FetchResourceConditional.
+func fetchResource(requestURL string, headers, cookies map[string]string, sensitive map[string]bool, cond map[string]string) (FetchResult, error) {
 	req, err := http.NewRequest(http.MethodGet, requestURL, nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("invalid request URL %q: %w", requestURL, err)
+		return FetchResult{}, fmt.Errorf("invalid request URL %q: %w", requestURL, err)
 	}
 	applyUserAgent(req)
 
 	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	for name, value := range cond {
 		req.Header.Set(name, value)
 	}
 	for name, value := range cookies {
@@ -281,19 +340,31 @@ func FetchResource(requestURL string, headers, cookies map[string]string, sensit
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("request failed: %w", err)
+		return FetchResult{}, fmt.Errorf("request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to read response body: %w", err)
+		return FetchResult{}, fmt.Errorf("failed to read response body: %w", err)
 	}
 	logResponse(resp, body, sensitive)
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, "", fmt.Errorf("server responded with %s%s", resp.Status, errorBodySuffix(body))
+	if resp.StatusCode == http.StatusNotModified {
+		return FetchResult{
+			NotModified:  true,
+			ETag:         resp.Header.Get("ETag"),
+			LastModified: resp.Header.Get("Last-Modified"),
+		}, nil
 	}
-	return body, resp.Header.Get("Content-Type"), nil
+	if resp.StatusCode >= http.StatusBadRequest {
+		return FetchResult{}, fmt.Errorf("server responded with %s%s", resp.Status, errorBodySuffix(body))
+	}
+	return FetchResult{
+		Body:         body,
+		ContentType:  resp.Header.Get("Content-Type"),
+		ETag:         resp.Header.Get("ETag"),
+		LastModified: resp.Header.Get("Last-Modified"),
+	}, nil
 }
 
 // maxErrorBodyBytes caps how much of a failed response's body is included in

@@ -128,15 +128,26 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 
 				// Collect flags, keyed by the original parameter names
 				headerFlags := make(map[string]string)
-				queryFlags := make(map[string]string)
+				queryFlags := make(map[string][]string)
 				cookieFlags := make(map[string]string)
 
 				cmd.Flags().Visit(func(flag *pflag.Flag) {
+					if flag.Value.Type() == "stringArray" {
+						// Repeatable flag for an array-typed query parameter:
+						// collect every occurrence as a separate value.
+						vals, err := cmd.Flags().GetStringArray(flag.Name)
+						if err == nil {
+							if orig, ok := queryOrigins[flag.Name]; ok {
+								queryFlags[orig] = vals
+							}
+						}
+						return
+					}
 					val := flag.Value.String()
 					if orig, ok := headerOrigins[flag.Name]; ok {
 						headerFlags[orig] = val
 					} else if orig, ok := queryOrigins[flag.Name]; ok {
-						queryFlags[orig] = val
+						queryFlags[orig] = []string{val}
 					} else if orig, ok := cookieOrigins[flag.Name]; ok {
 						cookieFlags[orig] = val
 					}
@@ -160,7 +171,7 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 				}
 
 				if httpclient.SupportsExecution(pi.Method) {
-					if err := applyInjectedHeaders(headerFlags, opts.Inject); err != nil {
+					if err := applyInjected(headerFlags, queryFlags, opts.Inject); err != nil {
 						return err
 					}
 					sensitive := inject.SensitiveHeaders(opts.Inject)
@@ -217,6 +228,15 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 				if p.Schema != nil && len(p.Schema.Enum) > 0 {
 					defaultVal = p.Schema.Enum[0]
 				}
+				if loc.in == "query" && p.Schema != nil && p.Schema.IsArray {
+					// Array-typed query parameters get a repeatable flag:
+					// each occurrence adds a value, sent as a repeated
+					// query key. The enum default of a scalar flag does not
+					// apply (element constraints live in the schema's items,
+					// which karl does not extract), so the default is empty.
+					cmd.Flags().StringArray(name, nil, flagUsage(p.Desc, p.Required))
+					continue
+				}
 				cmd.Flags().String(name, defaultVal, flagUsage(p.Desc, p.Required))
 			}
 		}
@@ -239,18 +259,40 @@ func getOrderedPathParams(path string, params map[string][]spec.Param) []spec.Pa
 	return nil
 }
 
-// applyInjectedHeaders runs each rule's command and merges its output into
-// headerFlags as the value of the rule's header. An explicit --h-* flag value
-// wins: a header the caller set on the command line is never overwritten by
-// command output.
-func applyInjectedHeaders(headerFlags map[string]string, rules []config.InjectRule) error {
-	values, err := inject.Values(context.Background(), rules)
-	if err != nil {
-		return err
+// applyInjected runs each rule's command and merges its output into the
+// request: header rules into headerFlags, query rules into queryFlags. An
+// explicit flag value wins in both cases: header names are compared
+// case-insensitively (as HTTP does), query parameter names case-sensitively
+// (as query names are).
+func applyInjected(headerFlags map[string]string, queryFlags map[string][]string, rules []config.InjectRule) error {
+	var headerRules, queryRules []config.InjectRule
+	for _, rule := range rules {
+		if strings.EqualFold(rule.Into, "query") {
+			queryRules = append(queryRules, rule)
+		} else {
+			headerRules = append(headerRules, rule)
+		}
 	}
-	for name, value := range values {
-		if !hasHeaderFold(headerFlags, name) {
-			headerFlags[name] = value
+	if len(headerRules) > 0 {
+		values, err := inject.Values(context.Background(), headerRules)
+		if err != nil {
+			return err
+		}
+		for name, value := range values {
+			if !hasHeaderFold(headerFlags, name) {
+				headerFlags[name] = value
+			}
+		}
+	}
+	if len(queryRules) > 0 {
+		values, err := inject.Values(context.Background(), queryRules)
+		if err != nil {
+			return err
+		}
+		for name, value := range values {
+			if _, ok := queryFlags[name]; !ok {
+				queryFlags[name] = []string{value}
+			}
 		}
 	}
 	return nil
@@ -422,6 +464,12 @@ func validateParams(cmd *cobra.Command, pi spec.PathItem) error {
 				}
 				continue
 			}
+			if p.Schema != nil && p.Schema.IsArray {
+				// Array-typed parameter: element constraints live in the
+				// schema's items, which karl does not extract; only the
+				// required check applies.
+				continue
+			}
 			if err := validate.Value("--"+name, p.Schema, f.Value.String()); err != nil {
 				valueErrs = append(valueErrs, err)
 			}
@@ -437,7 +485,7 @@ func validateParams(cmd *cobra.Command, pi spec.PathItem) error {
 // cookies, query parameters, and path parameters. It backs --dry-run and the
 // dry run for methods karl cannot execute. The output goes through the
 // verbose-gated logging channel.
-func dumpRequest(pi spec.PathItem, requestURL string, headerFlags, queryFlags, cookieFlags map[string]string, args []string) {
+func dumpRequest(pi spec.PathItem, requestURL string, headerFlags map[string]string, queryFlags map[string][]string, cookieFlags map[string]string, args []string) {
 	pathParams := getOrderedPathParams(pi.Path, pi.Parameters)
 
 	logging.Printf("=== %s %s ===\n", pi.Method, requestURL)
@@ -456,8 +504,10 @@ func dumpRequest(pi spec.PathItem, requestURL string, headerFlags, queryFlags, c
 		}
 	}
 	logging.Printf("\n--- Query Params ---\n")
-	for k, v := range queryFlags {
-		logging.Printf("  %s: %s\n", k, v)
+	for k, values := range queryFlags {
+		for _, v := range values {
+			logging.Printf("  %s: %s\n", k, v)
+		}
 	}
 	if len(pathParams) > 0 {
 		logging.Printf("\n--- Path Parameters ---\n")

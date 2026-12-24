@@ -1,6 +1,8 @@
 package cache
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,5 +195,102 @@ func TestPathUsesKeyHash(t *testing.T) {
 	}
 	if other == p {
 		t.Errorf("distinct keys map to the same cache file %q", p)
+	}
+}
+
+func TestPutWithMetaGetMetaRoundTrip(t *testing.T) {
+	t.Setenv(EnvXDGCacheHome, t.TempDir())
+
+	key := "https://example.com/openapi.yaml"
+	meta := Meta{ETag: `"v1"`, LastModified: "Mon, 01 Jan 2024 00:00:00 GMT"}
+	if err := PutWithMeta(key, []byte("data"), meta); err != nil {
+		t.Fatalf("PutWithMeta: %v", err)
+	}
+
+	got, err := GetMeta(key)
+	if err != nil {
+		t.Fatalf("GetMeta: %v", err)
+	}
+	if got != meta {
+		t.Errorf("GetMeta = %+v, want %+v", got, meta)
+	}
+
+	// The entry itself is readable alongside the sidecar.
+	data, err := Get(key, time.Hour)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if string(data) != "data" {
+		t.Errorf("Get = %q, want data", data)
+	}
+}
+
+func TestPutWithMetaZeroValueRemovesValidators(t *testing.T) {
+	t.Setenv(EnvXDGCacheHome, t.TempDir())
+
+	key := "https://example.com/openapi.yaml"
+	if err := PutWithMeta(key, []byte("data"), Meta{ETag: `"v1"`}); err != nil {
+		t.Fatalf("PutWithMeta: %v", err)
+	}
+	if meta, err := GetMeta(key); err != nil || meta.ETag != `"v1"` {
+		t.Fatalf("GetMeta = %+v, err %v; want the ETag stored", meta, err)
+	}
+
+	// A zero-value meta removes the sidecar so later fetches stay
+	// unconditional.
+	if err := PutWithMeta(key, []byte("data"), Meta{}); err != nil {
+		t.Fatalf("PutWithMeta: %v", err)
+	}
+	meta, err := GetMeta(key)
+	if err != nil {
+		t.Fatalf("GetMeta: %v", err)
+	}
+	if meta != (Meta{}) {
+		t.Errorf("GetMeta after a zero-value PutWithMeta = %+v, want the zero Meta", meta)
+	}
+	sp, err := metaPath(key)
+	if err != nil {
+		t.Fatalf("metaPath: %v", err)
+	}
+	if _, err := os.Stat(sp); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("sidecar still present after a zero-value PutWithMeta (err %v)", err)
+	}
+}
+
+func TestTouchRefreshesFreshness(t *testing.T) {
+	t.Setenv(EnvXDGCacheHome, t.TempDir())
+
+	key := "https://example.com/openapi.yaml"
+	if err := Put(key, []byte("data")); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	// Age the entry past the TTL, then refresh it with Touch.
+	p, err := Path(key)
+	if err != nil {
+		t.Fatalf("Path: %v", err)
+	}
+	past := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(p, past, past); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+	if got, err := Get(key, time.Hour); err != nil || got != nil {
+		t.Fatalf("Get for a stale entry = %q, err %v; want nil", got, err)
+	}
+
+	if err := Touch(key); err != nil {
+		t.Fatalf("Touch: %v", err)
+	}
+	got, err := Get(key, time.Hour)
+	if err != nil {
+		t.Fatalf("Get after Touch: %v", err)
+	}
+	if string(got) != "data" {
+		t.Errorf("Get after Touch = %q, want data", got)
+	}
+
+	// Touching a key with no cached entry is an error.
+	if err := Touch("https://example.com/missing.yaml"); err == nil {
+		t.Error("Touch on a missing entry should fail")
 	}
 }

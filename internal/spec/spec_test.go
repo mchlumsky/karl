@@ -37,6 +37,7 @@ type schemaWant struct {
 	max       float64
 	hasBounds bool
 	enum      []string
+	isArray   bool
 }
 
 func checkSchema(t *testing.T, label string, got *SchemaInfo, want schemaWant) {
@@ -82,6 +83,9 @@ func checkSchema(t *testing.T, label string, got *SchemaInfo, want schemaWant) {
 	} else if len(got.Enum) > 0 {
 		t.Errorf("%s: expected no enum, got %v", label, got.Enum)
 	}
+	if got.IsArray != want.isArray {
+		t.Errorf("%s: IsArray = %v, want %v", label, got.IsArray, want.isArray)
+	}
 }
 
 // openapiVersionFixtures lists the parameter-schema fixtures to run the shared
@@ -109,8 +113,8 @@ var sharedOpenAPIMatrix = []struct {
 	{"threshold", "query", schemaWant{hasSchema: true, format: "double", min: 0.5, hasBounds: true}},
 	// Boolean: schema present but no format/pattern/bounds/enum.
 	{"active", "query", schemaWant{hasSchema: true}},
-	// Array type: schema present; type itself is not captured by SchemaInfo.
-	{"tags", "query", schemaWant{hasSchema: true}},
+	// Array type: repeatable flag support (IsArray).
+	{"tags", "query", schemaWant{hasSchema: true, isArray: true}},
 	// String formats.
 	{"created", "query", schemaWant{hasSchema: true, format: "date-time"}},
 	{"createdDate", "query", schemaWant{hasSchema: true, format: "date"}},
@@ -216,7 +220,7 @@ func TestSwaggerParamSchemaExtraction(t *testing.T) {
 		{"count", "query", schemaWant{hasSchema: true, format: "int32"}, "integer"},
 		{"active", "query", schemaWant{hasSchema: true}, "boolean"},
 		{"X-Trace", "header", schemaWant{hasSchema: true}, "string"},
-		{"tags", "query", schemaWant{hasSchema: true}, "array"},
+		{"tags", "query", schemaWant{hasSchema: true, isArray: true}, "array"},
 		{"ratio", "query", schemaWant{hasSchema: true, format: "double"}, "number"},
 		{"label", "query", schemaWant{hasSchema: true}, "string"},
 	}

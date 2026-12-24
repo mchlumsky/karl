@@ -115,6 +115,13 @@ headers, verbose diagnostics, output formats, and environment variables.`,
 	// so the dump is always shown.
 	rootCmd.PersistentFlags().Bool("dry-run", false, "print the request that would be sent, without sending it")
 
+	// The --insecure flag skips TLS certificate verification, for APIs served
+	// with a self-signed or internal certificate authority. It is applied
+	// before the command tree is built, because a remote specification may be
+	// fetched over HTTPS while the tree is built.
+	httpclient.SetInsecure(preparseBoolFlag(os.Args[1:], "insecure"))
+	rootCmd.PersistentFlags().Bool("insecure", false, "skip TLS certificate verification (insecure; for self-signed certificates)")
+
 	// The --output-format flag chooses the format of the response body karl
 	// writes to stdout: "json" writes the response body to stdout pretty-printed
 	// so it can be piped into other tools; "yaml" converts it to YAML. Diagnostics
@@ -340,21 +347,76 @@ func loadSpecDoc(ctx context.Context, source string, api *config.API) (spec.Spec
 			logging.Printf("failed to read the cached spec: %v", err)
 		}
 		if data == nil {
-			headers, err := inject.Values(ctx, api.Inject)
+			data, err = fetchRemoteSpec(ctx, source, api)
 			if err != nil {
 				return nil, err
-			}
-			data, _, err = httpclient.FetchResource(source, headers, nil, inject.SensitiveHeaders(api.Inject))
-			if err != nil {
-				return nil, err
-			}
-			if err := cache.Put(source, data); err != nil {
-				logging.Printf("failed to cache the fetched spec: %v", err)
 			}
 		}
 		return spec.ParseSpec(ctx, data)
 	}
 	return spec.LoadSpec(ctx, source)
+}
+
+// fetchRemoteSpec fetches a remote specification over HTTP, making the request
+// conditional when validators are cached for it: when the server answers
+// 304 Not Modified, the cached copy is reused and its freshness refreshed so
+// it is fresh for another TTL. The response's validators (ETag, Last-Modified)
+// are stored next to the cached bytes so later fetches can be conditional.
+func fetchRemoteSpec(ctx context.Context, source string, api *config.API) ([]byte, error) {
+	headers, err := inject.Values(ctx, api.Inject)
+	if err != nil {
+		return nil, err
+	}
+	sensitive := inject.SensitiveHeaders(api.Inject)
+
+	res, err := httpclient.FetchResourceConditional(source, headers, nil, sensitive, conditionalHeaders(source))
+	if err != nil {
+		return nil, err
+	}
+	if res.NotModified {
+		// The server confirmed the cached copy is still current. Refresh its
+		// freshness so it is reused for another TTL. When no cached copy
+		// exists (e.g. the cache directory was cleared but a stale sidecar
+		// remained), fall back to fetching it in full.
+		if err := cache.Touch(source); err == nil {
+			data, err := cache.Get(source, api.CacheTTL)
+			if err == nil && data != nil {
+				return data, nil
+			}
+		}
+		logging.Printf("the server reported the spec is unmodified, but no cached copy is available; fetching it in full")
+		res, err = httpclient.FetchResourceConditional(source, headers, nil, sensitive, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := cache.PutWithMeta(source, res.Body, cache.Meta{ETag: res.ETag, LastModified: res.LastModified}); err != nil {
+		logging.Printf("failed to cache the fetched spec: %v", err)
+	}
+	return res.Body, nil
+}
+
+// conditionalHeaders returns the HTTP conditional request headers for source,
+// built from the validators cached for it (ETag → If-None-Match,
+// Last-Modified → If-Modified-Since). It returns nil when no validators are
+// cached, in which case the fetch is unconditional.
+func conditionalHeaders(source string) map[string]string {
+	meta, err := cache.GetMeta(source)
+	if err != nil {
+		logging.Printf("failed to read cached spec validators: %v", err)
+		return nil
+	}
+	cond := make(map[string]string, 2)
+	if meta.ETag != "" {
+		cond["If-None-Match"] = meta.ETag
+	}
+	if meta.LastModified != "" {
+		cond["If-Modified-Since"] = meta.LastModified
+	}
+	if len(cond) == 0 {
+		return nil
+	}
+	return cond
 }
 
 // resolveSpecPath returns the path of the specification to generate commands

@@ -79,6 +79,11 @@ command line as follows:
 Flag names are lowercased and sanitized to `[a-zA-Z0-9-]` (underscores become
 hyphens).
 
+A query parameter declared as `type: array` gets a repeatable flag: pass it
+once per value, and karl sends them as repeated query keys (`--q-tags a
+--q-tags b` → `?tags=a&tags=b`), the OpenAPI default for arrays without a
+`style`/`explode` override.
+
 ### Parameter validation
 
 Before sending a request, karl checks the values you supplied against the
@@ -130,6 +135,15 @@ order of precedence:
 
 1. The `KARL_BASE_URL` environment variable
 2. The API's `baseURL` field in the configuration file (see below)
+
+## TLS and proxies
+
+karl verifies TLS certificates against the system trust store and honors the
+standard proxy environment variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`).
+The global `--insecure` flag disables certificate verification for every
+request karl makes, including fetching remote specifications — useful for
+servers with self-signed or internal certificates. Proxy environment variables
+continue to apply when `--insecure` is set.
 
 ## Configuration
 
@@ -201,11 +215,11 @@ This pairs especially well with per-environment credentials via `inject`: one
 link per environment, each pulling its token from a different credential
 helper, with nothing to remember at the command line.
 
-## Injected headers
+## Injected headers and query parameters
 
 An API's `inject` list declares rules naming a command whose output becomes the
-value of a request header (e.g. a bearer token fetched from a credential
-helper):
+value of a request header or query parameter (e.g. a bearer token fetched from
+a credential helper):
 
 ```yaml
 apis:
@@ -218,19 +232,23 @@ apis:
         sensitive: true
 ```
 
-- `into` names the part of the request the command output is injected into. It defaults to `header`; currently **only** `into: header` is supported (`query` and `path` are recognized but rejected).
+- `into` names the part of the request the command output is injected into. It defaults to `header`; `header` and `query` are supported (`path` is recognized but rejected).
 - A `command` declared as a YAML string runs through the shell (`sh -c`); a
   command declared as a list of arguments runs without a shell.
 - `sensitive: true` masks the header's value in karl's diagnostic output (e.g.
   `--verbose` request logs).
-- Explicit `--h-*` flags take precedence over injected header values.
+- Explicit `--h-*` flags take precedence over injected header values, and
+  explicit `--q-*` flags take precedence over injected query values.
 - Commands time out after 30 seconds.
 - When an API's `spec` is an `http`/`https` URL, karl fetches the
   specification over HTTP, applying the API's `inject` rules as request
   headers on that fetch, and caches the response under the XDG cache
   directory (`$XDG_CACHE_HOME/karl`, defaulting to `~/.cache/karl`) for the
   API's `cacheTTL` (default 3600 seconds); while the cached entry is fresh,
-  no fetch occurs.
+  no fetch occurs. When the entry goes stale, karl revalidates it with the
+  stored `ETag`/`Last-Modified` validators (`If-None-Match`/
+  `If-Modified-Since`); a `304 Not Modified` response reuses the cached copy
+  without transferring the body again.
 
 ## Verbose output
 
@@ -276,6 +294,9 @@ be forced off with the `NO_COLOR` environment variable and forced on with
 | `CLICOLOR_FORCE`  | when set to a non-empty value, forces colorized output even when piped |
 | `XDG_CONFIG_HOME` | locates the user-global configuration directory                 |
 | `XDG_CACHE_HOME`  | locates the user cache directory (cached remote specs)          |
+| `HTTP_PROXY`       | proxy used for `http://` requests (standard Go variable)         |
+| `HTTPS_PROXY`      | proxy used for `https://` requests (standard Go variable)         |
+| `NO_PROXY`         | comma-separated hosts that bypass the proxy                       |
 
 ## Shell completion
 
