@@ -106,6 +106,17 @@ request exactly as given.
 - Operations with non-standard methods (e.g. WebDAV's `PROPFIND`) are printed as
   a dry run.
 
+The `--dry-run` flag prints the request karl would send — method, URL,
+headers, query parameters, cookies, path parameters — to stderr and exits
+without sending. Injected headers and editor-composed bodies are not part of a
+dry run, because those steps have side effects (running commands, opening an
+editor). `--dry-run` implies `--verbose` so the dump is always shown.
+
+When the server responds with a 4xx or 5xx status, karl exits non-zero and the
+error includes the response body (truncated to 512 bytes), so the API's own
+error message reaches you. karl identifies itself with
+`User-Agent: karl/<version>`; an explicit header flag wins over it.
+
 YAML and JSON request bodies are presented in the editor as YAML and converted
 back to the media type the spec declares before sending. Bodies with any other
 media type (e.g. `application/xml`) are presented and sent verbatim: the bytes
@@ -223,7 +234,10 @@ apis:
 
 ## Verbose output
 
-By default karl writes only the response body to stdout and nothing to stderr.
+By default karl writes only the response body to stdout. The one exception is a
+warning when a spec fails to load: it goes to stderr (never stdout, which may
+be piped), and karl skips that spec so `karl -h` and other invocations keep
+working.
 The `--verbose` flag turns on karl's diagnostics on stderr: the full
 request/response dump (including headers, with sensitive values masked), the
 `=== METHOD URL ===` banner that generated commands print, and non-fatal

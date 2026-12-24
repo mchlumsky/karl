@@ -146,6 +146,19 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 					return err
 				}
 
+				// --dry-run prints the request that would be sent and exits
+				// without sending it. Injected headers and editor-composed
+				// bodies are deliberately not part of a dry run: those steps
+				// have side effects (running commands, opening an editor).
+				if flagEnabled(cmd, dryRunFlag) {
+					requestURL := requestPath
+					if baseURL, err := httpclient.ResolveBaseURL(doc, opts.BaseURL); err == nil {
+						requestURL = httpclient.JoinURL(baseURL, requestPath)
+					}
+					dumpRequest(pi, requestURL, headerFlags, queryFlags, cookieFlags, args)
+					return nil
+				}
+
 				if httpclient.SupportsExecution(pi.Method) {
 					if err := applyInjectedHeaders(headerFlags, opts.Inject); err != nil {
 						return err
@@ -188,33 +201,7 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 					return httpclient.PerformRequest(pi.Method, fullURL, headerFlags, queryFlags, cookieFlags, sensitive, bodyBytes, contentType)
 				}
 
-				logging.Printf("=== %s %s ===\n", pi.Method, requestPath)
-				logging.Printf("Operation: %s\n", pi.Operation.OperationID)
-				if len(pi.Operation.Tags) > 0 {
-					logging.Printf("Tags: %s\n", strings.Join(pi.Operation.Tags, ", "))
-				}
-				logging.Printf("\n--- Headers ---\n")
-				for k, v := range headerFlags {
-					logging.Printf("  %s: %s\n", k, v)
-				}
-				if len(cookieFlags) > 0 {
-					logging.Printf("\n--- Cookies ---\n")
-					for k, v := range cookieFlags {
-						logging.Printf("  %s: %s\n", k, v)
-					}
-				}
-				logging.Printf("\n--- Query Params ---\n")
-				for k, v := range queryFlags {
-					logging.Printf("  %s: %s\n", k, v)
-				}
-				if len(pathParams) > 0 {
-					logging.Printf("\n--- Path Parameters ---\n")
-					for i, pp := range pathParams {
-						if i < len(args) {
-							logging.Printf("  %s: %s\n", pp.Name, args[i])
-						}
-					}
-				}
+				dumpRequest(pi, requestPath, headerFlags, queryFlags, cookieFlags, args)
 
 				return nil
 			},
@@ -331,6 +318,18 @@ func fetchEditBody(pi spec.PathItem, fullURL string, headerFlags, cookieFlags ma
 // generated commands (required parameters, enum, pattern, numeric bounds).
 const forceFlag = "force"
 
+// dryRunFlag names the global flag that prints the request that would be sent
+// instead of sending it.
+const dryRunFlag = "dry-run"
+
+// flagEnabled reports whether a boolean flag is set on cmd. A flag that does
+// not exist on the command (e.g. a generated command run standalone in a test,
+// without the root's persistent flags) reports false.
+func flagEnabled(cmd *cobra.Command, name string) bool {
+	v, err := cmd.Flags().GetBool(name)
+	return err == nil && v
+}
+
 // flagLocations lists the parameter locations that become prefixed flags, in
 // the order they are validated.
 var flagLocations = []struct{ in, prefix string }{
@@ -406,7 +405,7 @@ func flagUsage(desc string, required bool) string {
 // bounds). The --force flag skips validation entirely so the request is sent
 // exactly as given.
 func validateParams(cmd *cobra.Command, pi spec.PathItem) error {
-	if force, err := cmd.Flags().GetBool(forceFlag); err == nil && force {
+	if flagEnabled(cmd, forceFlag) {
 		return nil
 	}
 	var missing []string
@@ -432,6 +431,42 @@ func validateParams(cmd *cobra.Command, pi spec.PathItem) error {
 	// value violations. errors.Join skips nil entries, so the combination is
 	// nil exactly when there is nothing to report.
 	return errors.Join(append([]error{validate.Required(missing)}, valueErrs...)...)
+}
+
+// dumpRequest prints the request karl would send: the request line, headers,
+// cookies, query parameters, and path parameters. It backs --dry-run and the
+// dry run for methods karl cannot execute. The output goes through the
+// verbose-gated logging channel.
+func dumpRequest(pi spec.PathItem, requestURL string, headerFlags, queryFlags, cookieFlags map[string]string, args []string) {
+	pathParams := getOrderedPathParams(pi.Path, pi.Parameters)
+
+	logging.Printf("=== %s %s ===\n", pi.Method, requestURL)
+	logging.Printf("Operation: %s\n", pi.Operation.OperationID)
+	if len(pi.Operation.Tags) > 0 {
+		logging.Printf("Tags: %s\n", strings.Join(pi.Operation.Tags, ", "))
+	}
+	logging.Printf("\n--- Headers ---\n")
+	for k, v := range headerFlags {
+		logging.Printf("  %s: %s\n", k, v)
+	}
+	if len(cookieFlags) > 0 {
+		logging.Printf("\n--- Cookies ---\n")
+		for k, v := range cookieFlags {
+			logging.Printf("  %s: %s\n", k, v)
+		}
+	}
+	logging.Printf("\n--- Query Params ---\n")
+	for k, v := range queryFlags {
+		logging.Printf("  %s: %s\n", k, v)
+	}
+	if len(pathParams) > 0 {
+		logging.Printf("\n--- Path Parameters ---\n")
+		for i, pp := range pathParams {
+			if i < len(args) {
+				logging.Printf("  %s: %s\n", pp.Name, args[i])
+			}
+		}
+	}
 }
 
 // flagOriginMap maps generated flag names (e.g. "h-x-api-key") back to the

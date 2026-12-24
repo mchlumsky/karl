@@ -76,6 +76,7 @@ headers, verbose diagnostics, output formats, and environment variables.`,
 		os.Exit(1)
 	}
 	httpclient.SetTimeout(cfg.HTTPTimeout)
+	httpclient.SetUserAgent("karl/" + version)
 
 	// Resolve verbose mode before building the command tree so that
 	// diagnostics emitted while the spec is loaded (e.g. a remote spec
@@ -107,6 +108,13 @@ headers, verbose diagnostics, output formats, and environment variables.`,
 	// their (inherited) flag set during RunE.
 	rootCmd.PersistentFlags().Bool("force", false, "skip client-side validation of parameters (required, enum, pattern, range) and send the request as given")
 
+	// The --dry-run flag prints the request karl would send (method, URL,
+	// headers, query, cookies, path parameters) to stderr and exits without
+	// sending it. Injected headers and editor-composed bodies are not part of
+	// a dry run: those steps have side effects. --dry-run implies --verbose
+	// so the dump is always shown.
+	rootCmd.PersistentFlags().Bool("dry-run", false, "print the request that would be sent, without sending it")
+
 	// The --output-format flag chooses the format of the response body karl
 	// writes to stdout: "json" writes the response body to stdout pretty-printed
 	// so it can be piped into other tools; "yaml" converts it to YAML. Diagnostics
@@ -121,7 +129,10 @@ headers, verbose diagnostics, output formats, and environment variables.`,
 
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		verbose, _ := rootCmd.PersistentFlags().GetBool("verbose")
-		logging.SetVerbose(verbose)
+		dryRun, _ := rootCmd.PersistentFlags().GetBool("dry-run")
+		// --dry-run prints the request dump, which travels on the diagnostics
+		// channel, so it implies --verbose.
+		logging.SetVerbose(verbose || dryRun)
 		outputFormat, _ := rootCmd.PersistentFlags().GetString("output-format")
 		if err := httpclient.SetOutputFormat(outputFormat); err != nil {
 			return err
@@ -295,7 +306,11 @@ func addSpecCommands(cmd *cobra.Command, cfg *config.Config, apiName string) {
 	ctx := context.Background()
 	doc, err := loadSpecDoc(ctx, specPath, api)
 	if err != nil {
-		return // Silently skip on load error so 'karl -h' still works
+		// Warn on stderr: stdout may be piped into other tools, stderr is
+		// karl's diagnostic channel. Skipping the spec keeps 'karl -h' and
+		// other invocations working.
+		fmt.Fprintf(os.Stderr, "Warning: failed to load spec %q: %v\n", specPath, err)
+		return
 	}
 
 	var opts commands.Options

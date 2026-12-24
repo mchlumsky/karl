@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"karl/internal/body"
 	"karl/internal/config"
@@ -24,6 +25,25 @@ const BaseURLEnvVar = "KARL_BASE_URL"
 
 // httpClient performs all API requests. It is a var so tests can replace it.
 var httpClient = &http.Client{Timeout: config.DefaultHTTPTimeout}
+
+// userAgent is the User-Agent header value sent with every request karl makes.
+// main sets it to "karl/<version>" at startup; when empty, no override is
+// applied and the Go default is sent instead.
+var userAgent string
+
+// SetUserAgent sets the User-Agent header value sent with every request karl
+// makes. An explicit request header (e.g. a --h-user-agent flag) still wins.
+func SetUserAgent(ua string) {
+	userAgent = ua
+}
+
+// applyUserAgent sets the default User-Agent on req when one is configured and
+// the request does not already carry one.
+func applyUserAgent(req *http.Request) {
+	if userAgent != "" && req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", userAgent)
+	}
+}
 
 // SetTimeout sets the timeout applied to HTTP client operations. It is called
 // from main with the httpTimeout from the configuration file (see
@@ -188,6 +208,7 @@ func PerformRequest(method, requestURL string, headers, query, cookies map[strin
 	if err != nil {
 		return fmt.Errorf("invalid request URL %q: %w", requestURL, err)
 	}
+	applyUserAgent(req)
 
 	// Set the body's Content-Type before applying header flags so that an
 	// explicit --h-content-type flag (if the spec declares one) takes
@@ -231,7 +252,7 @@ func PerformRequest(method, requestURL string, headers, query, cookies map[strin
 	writeResponseBody(respBody)
 
 	if resp.StatusCode >= http.StatusBadRequest {
-		return fmt.Errorf("server responded with %s", resp.Status)
+		return fmt.Errorf("server responded with %s%s", resp.Status, errorBodySuffix(respBody))
 	}
 	return nil
 }
@@ -247,6 +268,7 @@ func FetchResource(requestURL string, headers, cookies map[string]string, sensit
 	if err != nil {
 		return nil, "", fmt.Errorf("invalid request URL %q: %w", requestURL, err)
 	}
+	applyUserAgent(req)
 
 	for name, value := range headers {
 		req.Header.Set(name, value)
@@ -269,9 +291,31 @@ func FetchResource(requestURL string, headers, cookies map[string]string, sensit
 	}
 	logResponse(resp, body, sensitive)
 	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, "", fmt.Errorf("server responded with %s", resp.Status)
+		return nil, "", fmt.Errorf("server responded with %s%s", resp.Status, errorBodySuffix(body))
 	}
 	return body, resp.Header.Get("Content-Type"), nil
+}
+
+// maxErrorBodyBytes caps how much of a failed response's body is included in
+// the returned error, so a large error page cannot flood the terminal.
+const maxErrorBodyBytes = 512
+
+// errorBodySuffix formats a failed response's body for inclusion in an error
+// message: "" for an empty body, ": " + the body otherwise. Bodies longer than
+// maxErrorBodyBytes are truncated (back to a rune boundary) with an ellipsis.
+func errorBodySuffix(body []byte) string {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	if len(trimmed) > maxErrorBodyBytes {
+		cut := maxErrorBodyBytes
+		for cut > 0 && !utf8.RuneStart(trimmed[cut]) {
+			cut--
+		}
+		return ": " + string(trimmed[:cut]) + "..."
+	}
+	return ": " + string(trimmed)
 }
 
 // logRequest writes the outgoing request to the log when verbose mode is

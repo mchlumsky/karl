@@ -147,7 +147,7 @@ README update in the same commit.
 
 - [x] Phase 1: `--force` flag + `internal/validate` package + required/value
       checks wired into generated commands; help-text markers
-- [ ] Phase 1: dedupe fix (`in+name`), Swagger `$ref` path items, robust
+- [x] Phase 1: dedupe fix (`in+name`), Swagger `$ref` path items, robust
       `detectFormat`, flag/command name collision handling
 - [ ] Phase 2: stderr warning on spec load failure; `--dry-run`; truncated body
       in non-2xx errors; User-Agent

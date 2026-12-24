@@ -2252,3 +2252,76 @@ func TestCommandNameCollisionsGetUniqueNames(t *testing.T) {
 		t.Errorf("verbose output should mention the rename, got:\n%s", buf.String())
 	}
 }
+
+// TestDryRunPrintsRequestWithoutSending verifies that --dry-run prints the
+// request karl would send (request line, headers, query, path parameters) and
+// exits without sending anything.
+func TestDryRunPrintsRequestWithoutSending(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusOK, `{"id":"w-1"}`))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+
+	var buf bytes.Buffer
+	logging.SetOutput(&buf)
+	origVerbose := logging.Verbose()
+	t.Cleanup(func() {
+		logging.SetOutput(os.Stderr)
+		logging.SetVerbose(origVerbose)
+	})
+	// --dry-run implies --verbose in production (main's PersistentPreRunE);
+	// the dump travels on the diagnostics channel.
+	logging.SetVerbose(true)
+
+	cmds := loadFixture(t, "fixture-param-schemas/openapi.yaml")
+	cmd := findCmd(t, cmds, "get-widget")
+	// Standalone commands have no root to inherit --dry-run from; register it
+	// the way main does.
+	cmd.PersistentFlags().Bool("dry-run", false, "")
+
+	if err := runCommand(t, cmd, "w-1", "--q-requiredfilter=all", "--dry-run"); err != nil {
+		t.Fatalf("--dry-run failed: %v", err)
+	}
+	if rr.count() != 0 {
+		t.Errorf("--dry-run sent %d request(s), want 0", rr.count())
+	}
+	out := buf.String()
+	for _, want := range []string{"=== GET", "/widgets/w-1", "widgetId: w-1", "requiredFilter: all"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dry-run dump missing %q, got:\n%s", want, out)
+		}
+	}
+}
+
+// TestDryRunStillValidatesParams verifies that --dry-run does not skip
+// client-side parameter validation: a missing required parameter is still an
+// error, and --force still overrides it.
+func TestDryRunStillValidatesParams(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusOK, ""))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+
+	var buf bytes.Buffer
+	logging.SetOutput(&buf)
+	origVerbose := logging.Verbose()
+	t.Cleanup(func() {
+		logging.SetOutput(os.Stderr)
+		logging.SetVerbose(origVerbose)
+	})
+	logging.SetVerbose(true)
+
+	cmds := loadFixture(t, "fixture-param-schemas/openapi.yaml")
+	cmd := findCmd(t, cmds, "get-widget")
+	cmd.PersistentFlags().Bool("dry-run", false, "")
+	cmd.PersistentFlags().Bool("force", false, "")
+
+	// The required query parameter is missing: dry run must fail the same way
+	// a real run would.
+	if err := runCommand(t, cmd, "w-1", "--dry-run"); err == nil {
+		t.Error("expected error for missing required parameter even under --dry-run")
+	}
+	if rr.count() != 0 {
+		t.Errorf("--dry-run sent %d request(s), want 0", rr.count())
+	}
+}

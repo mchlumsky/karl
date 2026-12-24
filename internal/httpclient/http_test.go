@@ -468,3 +468,120 @@ func TestPerformRequestOutputFormat(t *testing.T) {
 		}
 	})
 }
+
+// TestErrorIncludesResponseBody verifies that a non-2xx response's body is
+// included in the returned error, so the API's own error message reaches the
+// user.
+func TestErrorIncludesResponseBody(t *testing.T) {
+	const errBody = `{"error":"widget not found"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(errBody))
+	}))
+	t.Cleanup(srv.Close)
+
+	err := PerformRequest(http.MethodGet, srv.URL+"/widgets/x", nil, nil, nil, nil, nil, "")
+	if err == nil {
+		t.Fatal("expected an error for a non-2xx response")
+	}
+	if !strings.Contains(err.Error(), errBody) {
+		t.Errorf("error %q should include the response body", err)
+	}
+
+	_, _, err = FetchResource(srv.URL+"/widgets/x", nil, nil, nil)
+	if err == nil {
+		t.Fatal("expected an error for a non-2xx response")
+	}
+	if !strings.Contains(err.Error(), errBody) {
+		t.Errorf("FetchResource error %q should include the response body", err)
+	}
+}
+
+// TestErrorBodyTruncation verifies that an oversized error body is truncated
+// in the error message, and that an empty body adds no suffix.
+func TestErrorBodyTruncation(t *testing.T) {
+	big := strings.Repeat("x", maxErrorBodyBytes+100)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(big))
+	}))
+	t.Cleanup(srv.Close)
+
+	err := PerformRequest(http.MethodGet, srv.URL+"/boom", nil, nil, nil, nil, nil, "")
+	if err == nil {
+		t.Fatal("expected an error for a non-2xx response")
+	}
+	msg := err.Error()
+	const prefix = "server responded with 500 Internal Server Error: "
+	if !strings.HasPrefix(msg, prefix) {
+		t.Errorf("error %q should start with the status line", msg)
+	}
+	if !strings.HasSuffix(msg, "...") {
+		t.Errorf("error %q should end with an ellipsis when the body is truncated", msg)
+	}
+	if want := len(prefix) + maxErrorBodyBytes + len("..."); len(msg) != want {
+		t.Errorf("error message is %d bytes, want %d (truncated to %d body bytes)", len(msg), want, maxErrorBodyBytes)
+	}
+
+	// A 400 with no body adds no suffix to the error.
+	noBody := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(noBody.Close)
+	err = PerformRequest(http.MethodGet, noBody.URL+"/x", nil, nil, nil, nil, nil, "")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if strings.HasSuffix(err.Error(), ": ") {
+		t.Errorf("error %q should not carry an empty body suffix", err)
+	}
+}
+
+// TestUserAgent verifies that SetUserAgent sets the User-Agent header on every
+// request, and that an explicit header flag wins over it.
+func TestUserAgent(t *testing.T) {
+	orig := userAgent
+	t.Cleanup(func() { userAgent = orig })
+
+	var gotUA string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	SetUserAgent("karl/test")
+	if err := PerformRequest(http.MethodGet, srv.URL+"/x", nil, nil, nil, nil, nil, ""); err != nil {
+		t.Fatalf("PerformRequest failed: %v", err)
+	}
+	if gotUA != "karl/test" {
+		t.Errorf("User-Agent = %q, want karl/test", gotUA)
+	}
+
+	// An explicit header flag wins over the default User-Agent.
+	if err := PerformRequest(http.MethodGet, srv.URL+"/x", map[string]string{"User-Agent": "custom/1.0"}, nil, nil, nil, nil, ""); err != nil {
+		t.Fatalf("PerformRequest failed: %v", err)
+	}
+	if gotUA != "custom/1.0" {
+		t.Errorf("User-Agent = %q, want the explicit flag value", gotUA)
+	}
+
+	// FetchResource carries the same User-Agent.
+	SetUserAgent("karl/test")
+	if _, _, err := FetchResource(srv.URL+"/x", nil, nil, nil); err != nil {
+		t.Fatalf("FetchResource failed: %v", err)
+	}
+	if gotUA != "karl/test" {
+		t.Errorf("FetchResource User-Agent = %q, want karl/test", gotUA)
+	}
+
+	// With no User-Agent configured, no override is applied (the Go default is
+	// sent instead); the karl value must be gone.
+	SetUserAgent("")
+	if err := PerformRequest(http.MethodGet, srv.URL+"/x", nil, nil, nil, nil, nil, ""); err != nil {
+		t.Fatalf("PerformRequest failed: %v", err)
+	}
+	if gotUA == "karl/test" {
+		t.Errorf("User-Agent = %q, want the override removed", gotUA)
+	}
+}
