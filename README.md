@@ -92,7 +92,7 @@ constraints the spec declares:
 - **Required** query, header, and cookie parameters must be provided; missing
   ones are reported together in a single error.
 - **enum**, **pattern**, and numeric **minimum/maximum** constraints are
-  enforced on flag values.
+  enforced on positional path arguments and flag values alike.
 
 The global `--force` flag skips all client-side validation and sends the
 request exactly as given.

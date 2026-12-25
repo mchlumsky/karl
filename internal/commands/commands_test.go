@@ -2011,7 +2011,7 @@ func mustLoadWidgetCmd(t *testing.T) *cobra.Command {
 func TestRequiredParamEnforcement(t *testing.T) {
 	t.Run("missing required param fails before sending", func(t *testing.T) {
 		cmd := mustLoadWidgetCmd(t)
-		err := runCommand(t, cmd, "w-1")
+		err := runCommand(t, cmd, "42")
 		if err == nil {
 			t.Fatal("expected error for missing required parameter")
 		}
@@ -2030,7 +2030,7 @@ func TestRequiredParamEnforcement(t *testing.T) {
 			t.Fatalf("CreateCommands failed: %v", err)
 		}
 		cmd := findCmd(t, cmds, "get-widget")
-		err = runCommand(t, cmd, "w-1")
+		err = runCommand(t, cmd, "42")
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -2055,9 +2055,9 @@ func TestRequiredParamEnforcement(t *testing.T) {
 	})
 }
 
-// TestParamValueValidation verifies that flag values are checked against the
-// spec's enum, range, and pattern constraints, and that --force skips the
-// checks.
+// TestParamValueValidation verifies that parameter values — positional path
+// arguments and flags alike — are checked against the spec's enum, range, and
+// pattern constraints, and that --force skips the checks.
 func TestParamValueValidation(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -2066,27 +2066,37 @@ func TestParamValueValidation(t *testing.T) {
 	}{
 		{
 			name:    "enum rejects value outside",
-			args:    []string{"w-1", "--q-requiredfilter", "x", "--q-filter", "bogus"},
+			args:    []string{"42", "--q-requiredfilter", "x", "--q-filter", "bogus"},
 			wantErr: []string{"--q-filter", "not one of the allowed values"},
 		},
 		{
 			name:    "integer range above max",
-			args:    []string{"w-1", "--q-requiredfilter", "x", "--q-limit", "200"},
+			args:    []string{"42", "--q-requiredfilter", "x", "--q-limit", "200"},
 			wantErr: []string{"above the maximum 100"},
 		},
 		{
 			name:    "non-integer value",
-			args:    []string{"w-1", "--q-requiredfilter", "x", "--q-limit", "abc"},
+			args:    []string{"42", "--q-requiredfilter", "x", "--q-limit", "abc"},
 			wantErr: []string{"is not an integer"},
 		},
 		{
 			name:    "pattern violation",
-			args:    []string{"w-1", "--q-requiredfilter", "x", "--h-x-request-id", "BAD!"},
+			args:    []string{"42", "--q-requiredfilter", "x", "--h-x-request-id", "BAD!"},
 			wantErr: []string{"does not match the required pattern"},
 		},
 		{
 			name: "valid values pass",
-			args: []string{"w-1", "--q-requiredfilter", "x", "--q-filter", "open", "--q-limit", "50", "--h-x-request-id", "abc-123"},
+			args: []string{"42", "--q-requiredfilter", "x", "--q-filter", "open", "--q-limit", "50", "--h-x-request-id", "abc-123"},
+		},
+		{
+			name:    "path arg below minimum",
+			args:    []string{"0", "--q-requiredfilter", "x"},
+			wantErr: []string{"widgetId", "below the minimum 1"},
+		},
+		{
+			name:    "path arg not an integer",
+			args:    []string{"w-1", "--q-requiredfilter", "x"},
+			wantErr: []string{"widgetId", "is not an integer"},
 		},
 		{
 			name: "force bypasses every check",
@@ -2279,14 +2289,14 @@ func TestDryRunPrintsRequestWithoutSending(t *testing.T) {
 	// the way main does.
 	cmd.PersistentFlags().Bool("dry-run", false, "")
 
-	if err := runCommand(t, cmd, "w-1", "--q-requiredfilter=all", "--dry-run"); err != nil {
+	if err := runCommand(t, cmd, "42", "--q-requiredfilter=all", "--dry-run"); err != nil {
 		t.Fatalf("--dry-run failed: %v", err)
 	}
 	if rr.count() != 0 {
 		t.Errorf("--dry-run sent %d request(s), want 0", rr.count())
 	}
 	out := buf.String()
-	for _, want := range []string{"=== GET", "/widgets/w-1", "widgetId: w-1", "requiredFilter: all"} {
+	for _, want := range []string{"=== GET", "/widgets/42", "widgetId: 42", "requiredFilter: all"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dry-run dump missing %q, got:\n%s", want, out)
 		}
@@ -2347,7 +2357,7 @@ func TestArrayQueryParamSentAsRepeatedKeys(t *testing.T) {
 		t.Errorf("q-tags flag type = %q, want stringArray", f.Value.Type())
 	}
 
-	if err := runCommand(t, cmd, "w-1", "--q-requiredfilter=all", "--q-tags=alpha", "--q-tags=beta"); err != nil {
+	if err := runCommand(t, cmd, "42", "--q-requiredfilter=all", "--q-tags=alpha", "--q-tags=beta"); err != nil {
 		t.Fatalf("command failed: %v", err)
 	}
 	if rr.count() != 1 {

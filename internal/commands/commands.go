@@ -153,7 +153,7 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 					}
 				})
 
-				if err := validateParams(cmd, pi); err != nil {
+				if err := validateParams(cmd, pi, args); err != nil {
 					return err
 				}
 
@@ -446,16 +446,28 @@ func flagUsage(desc string, required bool) string {
 	return desc + " (required)"
 }
 
-// validateParams enforces the spec's constraints on the flags the user set:
-// required presence and per-value constraints (enum, pattern, numeric
-// bounds). The --force flag skips validation entirely so the request is sent
-// exactly as given.
-func validateParams(cmd *cobra.Command, pi spec.PathItem) error {
+// validateParams enforces the spec's constraints on the request the user
+// composed: required presence and per-value constraints (enum, pattern,
+// numeric bounds) for positional path arguments and flags alike. The --force
+// flag skips validation entirely so the request is sent exactly as given.
+func validateParams(cmd *cobra.Command, pi spec.PathItem, args []string) error {
 	if flagEnabled(cmd, forceFlag) {
 		return nil
 	}
 	var missing []string
 	var valueErrs []error
+	// Path parameters are positional arguments. The command's Args function
+	// has already enforced the count, so only value constraints apply here.
+	for i, pp := range getOrderedPathParams(pi.Path, pi.Parameters) {
+		if i >= len(args) {
+			break
+		}
+		if pp.Schema != nil && !pp.Schema.IsArray {
+			if err := validate.Value(pp.Name, pp.Schema, args[i]); err != nil {
+				valueErrs = append(valueErrs, err)
+			}
+		}
+	}
 	for _, loc := range flagLocations {
 		params := pi.Parameters[loc.in]
 		names := uniqueFlagNames(params, loc.prefix)
