@@ -155,17 +155,17 @@ README update in the same commit.
       conditional spec fetching (ETag)
 - [x] Phase 4: PerformRequest struct refactor; dead code; .gitignore/doc fixes;
       fuzz tests; CI race job
-- [ ] README updates for all user-visible changes (same commits as features)
+- [x] README updates for all user-visible changes (same commits as features)
 
 ## Verification
 
-- [ ] `task check` passes after each phase (gofmt, vet, golangci-lint, tests)
-- [ ] `go test -race ./...` passes
-- [ ] Fuzz targets run clean (`go test -fuzz=Fuzz... -fuzztime=30s`) on the new
+- [x] `task check` passes after each phase (gofmt, vet, golangci-lint, tests)
+- [x] `go test -race ./...` passes
+- [x] Fuzz targets run clean (`go test -fuzz=Fuzz... -fuzztime=30s`) on the new
       parsers
-- [ ] Manual E2E against `testdata/` fixtures: required-param enforcement and
+- [x] Manual E2E against `testdata/` fixtures: required-param enforcement and
       `--force` bypass; enum/range validation rejection; Swagger 2.0 fixture with
       a `$ref` path item generates its operations; `--dry-run` prints the request
       without sending; `--insecure` against a self-signed httptest server
-- [ ] Remote-spec caching: second fetch within TTL hits cache; after TTL, a 304
+- [x] Remote-spec caching: second fetch within TTL hits cache; after TTL, a 304
       from a stub server reuses the cached body (extend `httpclient` test server)
