@@ -143,6 +143,160 @@ func TestExampleBodyPrefersSpecExample(t *testing.T) {
 	}
 }
 
+func TestAnnotateRequired(t *testing.T) {
+	schema := &BodySchema{
+		TypeName: "object",
+		Required: map[string]bool{"name": true},
+		Props: []BodyProp{
+			{Name: "name", Schema: &BodySchema{TypeName: "string", Description: "the pet's name"}},
+			{Name: "count", Schema: &BodySchema{TypeName: "integer"}},
+			{Name: "nested", Schema: &BodySchema{
+				TypeName: "object",
+				Required: map[string]bool{"inner": true},
+				Props: []BodyProp{
+					{Name: "inner", Schema: &BodySchema{TypeName: "string", Description: "the inner value"}},
+					{Name: "extra", Schema: &BodySchema{TypeName: "string"}},
+				},
+			}},
+			{Name: "items", Schema: &BodySchema{
+				TypeName: "array",
+				Items: &BodySchema{
+					TypeName: "object",
+					Required: map[string]bool{"id": true},
+					Props: []BodyProp{
+						{Name: "id", Schema: &BodySchema{TypeName: "string", Description: "the item id"}},
+						{Name: "note", Schema: &BodySchema{TypeName: "string"}},
+					},
+				},
+			}},
+		},
+	}
+
+	prefill := generateExampleBody(&RequestBody{MediaType: "application/json", Schema: schema})
+	if prefill == nil {
+		t.Fatal("generateExampleBody returned nil")
+	}
+	got, err := annotateRequired(prefill, schema)
+	if err != nil {
+		t.Fatalf("annotateRequired failed: %v", err)
+	}
+
+	// Rendered as the editor presents it (block YAML), every field gets a
+	// required/optional comment above its key.
+	presented, err := presentForEditor(got, "application/json")
+	if err != nil {
+		t.Fatalf("presentForEditor failed: %v", err)
+	}
+	out := string(presented)
+	// Every annotation group (description comment + required/optional comment)
+	// is preceded by an empty line (the header block and field values all
+	// count as text above).
+	for _, want := range []string{
+		"\n# optional\ncount:",
+		"\n# optional\nitems:",
+		"\n# the pet's name\n# required\nname:",
+		"\n    # optional\n    extra:",
+		"\n    # the inner value\n    # required\n    inner:",
+		"\n    - # the item id\n      # required\n      id:",
+		"\n      # optional\n      note:",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("presented body missing %q, got:\n%s", want, out)
+		}
+	}
+	// No double empty lines anywhere.
+	if strings.Contains(out, "\n\n\n") {
+		t.Errorf("presented body has consecutive empty lines:\n%s", out)
+	}
+
+	// ...and are dropped when the saved body is encoded for sending.
+	sent, err := EncodeRequestBody(got, "application/json")
+	if err != nil {
+		t.Fatalf("EncodeRequestBody failed: %v", err)
+	}
+	if strings.Contains(string(sent), "#") {
+		t.Errorf("encoded body should not contain comments: %s", sent)
+	}
+}
+
+func TestAnnotateRequiredNoSchema(t *testing.T) {
+	// No schema: the prefill is returned unchanged.
+	prefill := []byte("name: fido\n")
+	got, err := annotateRequired(prefill, nil)
+	if err != nil {
+		t.Fatalf("annotateRequired failed: %v", err)
+	}
+	if string(got) != string(prefill) {
+		t.Errorf("annotateRequired = %q, want the input unchanged", got)
+	}
+
+	// Unparseable input is returned unchanged rather than failing.
+	broken := []byte("\tnot: valid: yaml:\t")
+	got, err = annotateRequired(broken, &BodySchema{TypeName: "object"})
+	if err != nil {
+		t.Fatalf("annotateRequired failed: %v", err)
+	}
+	if string(got) != string(broken) {
+		t.Errorf("annotateRequired = %q, want the input unchanged", got)
+	}
+}
+
+func TestSeparateAnnotations(t *testing.T) {
+	t.Run("no empty line when nothing is above the comment", func(t *testing.T) {
+		got := string(separateAnnotations([]byte("# required\nname: x\n"), ""))
+		if got != "# required\nname: x\n" {
+			t.Errorf("separateAnnotations = %q, want no leading empty line", got)
+		}
+	})
+
+	t.Run("empty line inserted before each annotation", func(t *testing.T) {
+		got := string(separateAnnotations([]byte("name: x\n# optional\nage: 1\n\n# required\nid: y\n"), ""))
+		want := "name: x\n\n# optional\nage: 1\n\n# required\nid: y\n"
+		if got != want {
+			t.Errorf("separateAnnotations = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("empty line goes above the whole description+annotation group", func(t *testing.T) {
+		got := string(separateAnnotations([]byte("name: x\n# the tag\n# optional\nage: 1\n"), ""))
+		want := "name: x\n\n# the tag\n# optional\nage: 1\n"
+		if got != want {
+			t.Errorf("separateAnnotations = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("header block counts as text above but is never part of a group", func(t *testing.T) {
+		header := "# hdr line\n"
+		got := string(separateAnnotations([]byte("# hdr line\n# the tag\n# required\nname: x\n"), header))
+		want := "# hdr line\n\n# the tag\n# required\nname: x\n"
+		if got != want {
+			t.Errorf("separateAnnotations = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("sequence-item annotations are recognized", func(t *testing.T) {
+		got := string(separateAnnotations([]byte("tags:\n    - # required\n      id: x\n"), ""))
+		want := "tags:\n\n    - # required\n      id: x\n"
+		if got != want {
+			t.Errorf("separateAnnotations = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestMergePropsMergesRequired(t *testing.T) {
+	base := &BodySchema{TypeName: "object", Required: map[string]bool{"a": true}}
+	base.mergeProps(&BodySchema{Required: map[string]bool{"b": true}})
+	if !base.Required["a"] || !base.Required["b"] {
+		t.Errorf("mergeProps should merge required sets, got %v", base.Required)
+	}
+
+	empty := &BodySchema{TypeName: "object"}
+	empty.mergeProps(&BodySchema{Required: map[string]bool{"c": true}})
+	if !empty.Required["c"] {
+		t.Errorf("mergeProps into a schema without required should create the set, got %v", empty.Required)
+	}
+}
+
 func TestPickMediaType(t *testing.T) {
 	tests := []struct {
 		name  string

@@ -24,12 +24,14 @@ type RequestBody struct {
 // BodySchema is a simplified, spec-agnostic view of a JSON Schema, used to
 // generate example request bodies.
 type BodySchema struct {
-	TypeName string // "object", "array", "string", "integer", "number", "boolean", or ""
-	Format   string
-	Enum     []string
-	Def      string // JSON-encoded default value, "" if none
-	Props    []BodyProp
-	Items    *BodySchema
+	TypeName    string // "object", "array", "string", "integer", "number", "boolean", or ""
+	Format      string
+	Enum        []string
+	Def         string          // JSON-encoded default value, "" if none
+	Description string          // spec-declared description, "" if none
+	Required    map[string]bool // object property names the schema marks as required
+	Props       []BodyProp
+	Items       *BodySchema
 }
 
 // BodyProp is a single named property of an object schema.
@@ -61,6 +63,17 @@ func BuildBodySchema(s *oas3.Schema, view SchemaView) *BodySchema {
 
 	if def := renderDefaultJSON(s.Default); def != "" {
 		bs.Def = def
+	}
+
+	bs.Description = strings.TrimSpace(helpers.PointerOr(s.Description, ""))
+
+	if len(s.Required) > 0 {
+		bs.Required = make(map[string]bool, len(s.Required))
+		for _, name := range s.Required {
+			if name != "" {
+				bs.Required[name] = true
+			}
+		}
 	}
 
 	if s.Properties != nil {
@@ -110,7 +123,9 @@ func applyComposition(dst, src *BodySchema) {
 	*dst = *src
 }
 
-// mergeProps appends props from other that are not already present in bs.
+// mergeProps appends props from other that are not already present in bs and
+// merges the required-property sets (a property is required if any merged
+// member marks it required).
 func (bs *BodySchema) mergeProps(other *BodySchema) {
 	for _, p := range other.Props {
 		found := false
@@ -123,6 +138,12 @@ func (bs *BodySchema) mergeProps(other *BodySchema) {
 		if !found {
 			bs.Props = append(bs.Props, p)
 		}
+	}
+	for name := range other.Required {
+		if bs.Required == nil {
+			bs.Required = make(map[string]bool)
+		}
+		bs.Required[name] = true
 	}
 }
 
@@ -259,13 +280,140 @@ func ExampleBody(rb *RequestBody) []byte {
 // EditRequestBody opens the editor named by $EDITOR (falling back to vi) on a
 // temporary file pre-populated with the example request body and returns the
 // saved bytes. YAML and JSON media types are presented as YAML; any other
-// media type is presented verbatim (the saved bytes are sent unchanged).
+// media type is presented verbatim (the saved bytes are sent unchanged). When
+// the spec declares a schema, each field is annotated with a "# required" or
+// "# optional" comment; the comments are dropped when the edited body is
+// parsed and sent.
 func EditRequestBody(rb *RequestBody) ([]byte, error) {
 	var mediaType string
 	if rb != nil {
 		mediaType = rb.MediaType
 	}
-	return EditRawBody(ExampleBody(rb), mediaType)
+	prefill := ExampleBody(rb)
+	if rb != nil && rb.Schema != nil && SupportedBodyMediaType(mediaType) {
+		if annotated, err := annotateRequired(prefill, rb.Schema); err == nil {
+			prefill = annotated
+		}
+	}
+	return EditRawBody(prefill, mediaType)
+}
+
+// annotateRequired adds a YAML comment above each field of prefill — "# required"
+// or "# optional" — based on the schema's required list, so the user can see
+// which fields are needed when composing the body in $EDITOR. The comments are
+// dropped when the saved body is parsed for sending. prefill must be parseable
+// as YAML (JSON counts); if it is not, the input is returned unchanged.
+func annotateRequired(prefill []byte, schema *BodySchema) ([]byte, error) {
+	if len(prefill) == 0 || schema == nil {
+		return prefill, nil
+	}
+	var node yaml.Node
+	if err := yaml.Unmarshal(prefill, &node); err != nil {
+		return prefill, nil
+	}
+	annotateNode(&node, schema)
+	toBlockStyle(&node)
+	out, err := yaml.Marshal(&node)
+	if err != nil {
+		return prefill, nil
+	}
+	return out, nil
+}
+
+// separateAnnotations inserts an empty line above each field-annotation group
+// in a presented body — the "# required"/"# optional" comment and any
+// description comment directly above it — unless there is no text above the
+// group (start of the file or an existing empty line). header holds the editor's
+// fixed comment block, whose lines are never treated as part of a group.
+func separateAnnotations(yamlBytes []byte, header string) []byte {
+	headerLines := make(map[string]bool)
+	for _, l := range strings.Split(strings.TrimRight(header, "\n"), "\n") {
+		headerLines[strings.TrimSpace(l)] = true
+	}
+	lines := strings.Split(string(yamlBytes), "\n")
+	// Mark the first line of each annotation group that needs an empty line
+	// above it.
+	mark := make([]bool, len(lines))
+	for i, line := range lines {
+		if !isAnnotationComment(line) {
+			continue
+		}
+		// Walk back over the group's description comment lines (any comment
+		// line that is not part of the editor's header block).
+		top := i
+		for top > 0 && isCommentLine(lines[top-1]) && !headerLines[strings.TrimSpace(lines[top-1])] {
+			top--
+		}
+		if top > 0 && strings.TrimSpace(lines[top-1]) != "" {
+			mark[top] = true
+		}
+	}
+	out := make([]string, 0, len(lines)+16)
+	for i, line := range lines {
+		if mark[i] {
+			out = append(out, "")
+		}
+		out = append(out, line)
+	}
+	return []byte(strings.Join(out, "\n"))
+}
+
+// isCommentLine reports whether the line is a YAML comment, allowing leading
+// whitespace and sequence-item dashes.
+func isCommentLine(line string) bool {
+	t := strings.TrimSpace(line)
+	t = strings.TrimPrefix(t, "- ")
+	return strings.HasPrefix(t, "#")
+}
+
+// isAnnotationComment reports whether the line is a "# required" or
+// "# optional" annotation comment, allowing sequence-item indentation (e.g.
+// "    - # required").
+func isAnnotationComment(line string) bool {
+	t := strings.TrimSpace(line)
+	t = strings.TrimPrefix(t, "- ")
+	return t == "# required" || t == "# optional"
+}
+
+// annotateNode walks a YAML node tree alongside a schema, adding a "# required"
+// or "# optional" comment above every field of an object mapping. Nested
+// objects and array items are annotated against their corresponding schemas.
+func annotateNode(node *yaml.Node, schema *BodySchema) {
+	if node == nil || schema == nil {
+		return
+	}
+	switch node.Kind {
+	case yaml.DocumentNode:
+		if len(node.Content) > 0 {
+			annotateNode(node.Content[0], schema)
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			key, value := node.Content[i], node.Content[i+1]
+			var propSchema *BodySchema
+			for _, p := range schema.Props {
+				if p.Name == key.Value {
+					propSchema = p.Schema
+					break
+				}
+			}
+			if key.Kind == yaml.ScalarNode {
+				comment := "# optional"
+				if schema.Required[key.Value] {
+					comment = "# required"
+				}
+				if propSchema != nil && propSchema.Description != "" {
+					comment = "# " + propSchema.Description + "\n" + comment
+				}
+				key.HeadComment = comment
+			}
+			annotateNode(value, propSchema)
+		}
+	case yaml.SequenceNode:
+		for _, item := range node.Content {
+			annotateNode(item, schema.Items)
+		}
+	}
 }
 
 // EditRawBody opens the editor named by $EDITOR (falling back to vi) on a
@@ -292,7 +440,8 @@ func presentForEditor(data []byte, mediaType string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]byte(editorCommentBlock(mediaType)), yamlData...), nil
+	header := editorCommentBlock(mediaType)
+	return separateAnnotations(append(header, yamlData...), string(header)), nil
 }
 
 // editorCommentBlock returns the YAML comment block prepended to bodies
@@ -414,21 +563,36 @@ func classifyMediaType(mediaType string) (bodyFormat, error) {
 }
 
 // ToYAML parses data (JSON or YAML) and returns it rendered as YAML, so the
-// body can be presented in the editor in a single consistent format. Empty
-// input yields empty output.
+// body can be presented in the editor in a single consistent format. Comments
+// are preserved. Empty input yields empty output.
 func ToYAML(data []byte) ([]byte, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, nil
 	}
-	var value any
-	if err := yaml.Unmarshal(data, &value); err != nil {
+	var node yaml.Node
+	if err := yaml.Unmarshal(data, &node); err != nil {
 		return nil, fmt.Errorf("failed to parse request body as YAML: %w", err)
 	}
-	out, err := yaml.Marshal(value)
+	toBlockStyle(&node)
+	out, err := yaml.Marshal(&node)
 	if err != nil {
 		return nil, fmt.Errorf("failed to render request body as YAML: %w", err)
 	}
 	return out, nil
+}
+
+// toBlockStyle resets every node's style to the default, so collections
+// parsed from JSON (which carry flow style) and quoted scalars are rendered
+// as plain block YAML; the encoder re-quotes scalars when needed. Comments
+// are left untouched.
+func toBlockStyle(node *yaml.Node) {
+	if node == nil {
+		return
+	}
+	node.Style = 0
+	for _, child := range node.Content {
+		toBlockStyle(child)
+	}
 }
 
 // EncodeRequestBody converts editor-saved bytes into the wire format for the
