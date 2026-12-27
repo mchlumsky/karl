@@ -102,12 +102,14 @@ request exactly as given.
 - **GET, HEAD, DELETE, OPTIONS, TRACE** are executed as real HTTP requests.
 - **POST** operations with a request body open `$EDITOR` (falling back to `vi`)
   pre-populated with an example request body (the spec's declared example if
-  present, otherwise one generated from the body schema). The edited file is sent
-  as the request body.
+  present, otherwise one generated from the body schema). Saving and exiting
+  sends the edited file as the request body; exiting without saving (e.g. vim's
+  `:q!`) cancels the operation and no request is sent.
 - **PUT** and **PATCH** first fetch the current representation of the resource
   with a GET request, open it in `$EDITOR`, and send the saved file as the body.
-  If the GET fails, the editor is pre-populated with an example body generated
-  from the spec when one is declared.
+  Exiting without saving cancels the operation. If the GET fails, the editor is
+  pre-populated with an example body generated from the spec when one is
+  declared.
 - Operations with non-standard methods (e.g. WebDAV's `PROPFIND`) are printed as
   a dry run.
 

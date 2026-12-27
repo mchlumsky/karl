@@ -1096,7 +1096,7 @@ func TestPostCommandSendsRequestBodyViaEditor(t *testing.T) {
 	srv := httptest.NewServer(rr.handler(http.StatusCreated, ""))
 	t.Cleanup(srv.Close)
 	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
-	t.Setenv("EDITOR", "true") // no-op editor: the pre-populated body is sent as-is
+	t.Setenv("EDITOR", noopSaveEditor(t)) // editor that saves the file unchanged: the pre-populated body is sent as-is
 
 	doc, err := spec.LoadSpec(context.Background(), filepath.Join("..", "..", "testdata", "fixture-openapi-3.0", "openapi.yaml"))
 	if err != nil {
@@ -1168,7 +1168,7 @@ func TestPutCommandFetchesResourceThenPuts(t *testing.T) {
 	// was rendered as YAML.
 	capturePath := filepath.Join(t.TempDir(), "presented")
 	script := filepath.Join(t.TempDir(), "edit.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\ncp \"$1\" \""+capturePath+"\"\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ncp \"$1\" \""+capturePath+"\"\ncp \"$1\" \"$1.saved\" && mv \"$1.saved\" \"$1\"\nexit 0\n"), 0o755); err != nil {
 		t.Fatalf("failed to write editor script: %v", err)
 	}
 	t.Setenv("EDITOR", script)
@@ -1302,7 +1302,7 @@ func TestPatchCommandFetchesResourceThenPatches(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
-	t.Setenv("EDITOR", "true") // no-op editor: the fetched resource is sent as-is
+	t.Setenv("EDITOR", noopSaveEditor(t)) // editor that saves the file unchanged: the fetched resource is sent as-is
 
 	cmds := loadFixture(t, "fixture-openapi-3.0/openapi.yaml")
 	cmd := findCmd(t, cmds, "patch-books-by-book-id")
@@ -1404,7 +1404,7 @@ func TestPutCommandPassesThroughUnsupportedMediaType(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
-	t.Setenv("EDITOR", "true") // no-op editor: the fetched resource is sent as-is
+	t.Setenv("EDITOR", noopSaveEditor(t)) // editor that saves the file unchanged: the fetched resource is sent as-is
 
 	cmds := loadFixture(t, "fixture-unsupported-body/openapi.yaml")
 	cmd := findCmd(t, cmds, "replace-document")
@@ -1438,7 +1438,7 @@ func TestPostRequestBodyUsesSpecExample(t *testing.T) {
 	srv := httptest.NewServer(rr.handler(http.StatusCreated, ""))
 	t.Cleanup(srv.Close)
 	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
-	t.Setenv("EDITOR", "true")
+	t.Setenv("EDITOR", noopSaveEditor(t))
 
 	doc, err := spec.LoadSpec(context.Background(), filepath.Join("..", "..", "testdata", "fixture-request-body", "openapi.yaml"))
 	if err != nil {
@@ -1500,6 +1500,61 @@ func TestPostEditorCanModifyBody(t *testing.T) {
 	}
 	if parsed["name"] != "edited" {
 		t.Errorf("request body = %q, want the edited body", got.body)
+	}
+}
+
+// noopSaveEditor sets EDITOR to a script that re-saves the file unchanged,
+// standing in for an editor session in which the user saved without edits.
+// Unlike exiting without saving (which cancels the request), a save proceeds
+// even when the content did not change.
+func noopSaveEditor(t *testing.T) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "edit.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ncp \"$1\" \"$1.saved\" && mv \"$1.saved\" \"$1\"\n"), 0o755); err != nil {
+		t.Fatalf("failed to write editor script: %v", err)
+	}
+	return script
+}
+
+func TestPostEditorUnsavedCancelsRequest(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusCreated, ""))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+	t.Setenv("EDITOR", "true") // exits without saving, like vim's :q!
+
+	cmds := loadFixture(t, "fixture-request-body/openapi.yaml")
+	cmd := findCmd(t, cmds, "create-item")
+
+	if err := runCommand(t, cmd); err != nil {
+		t.Fatalf("cancelling the editor must not fail the command: %v", err)
+	}
+	if rr.count() != 0 {
+		t.Errorf("expected no request after an unsaved editor exit, got %d", rr.count())
+	}
+}
+
+func TestPutEditorUnsavedCancelsRequest(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		rr.handler(http.StatusOK, `{"cityId":"berlin","temperature":12}`)(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+	t.Setenv("EDITOR", "true") // exits without saving, like vim's :q!
+
+	cmds := loadFixture(t, "fixture-openapi-3.2/openapi.yaml")
+	cmd := findCmd(t, cmds, "update-weather-by-city-id")
+
+	if err := runCommand(t, cmd, "berlin"); err != nil {
+		t.Fatalf("cancelling the editor must not fail the command: %v", err)
+	}
+	// The PUT/PATCH flow fetches the resource before opening the editor, so
+	// the GET went out; the cancellation must suppress the edit-and-send step.
+	reqs := rr.all()
+	if len(reqs) != 1 || reqs[0].method != http.MethodGet {
+		t.Errorf("expected only the fetch GET after an unsaved editor exit, got %d requests", len(reqs))
 	}
 }
 
@@ -1570,7 +1625,7 @@ func TestPostCommandSwagger20(t *testing.T) {
 	srv := httptest.NewServer(rr.handler(http.StatusCreated, ""))
 	t.Cleanup(srv.Close)
 	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
-	t.Setenv("EDITOR", "true")
+	t.Setenv("EDITOR", noopSaveEditor(t))
 
 	doc, err := spec.LoadSpec(context.Background(), filepath.Join("..", "..", "testdata", "fixture-swagger-2.0", "swagger.yaml"))
 	if err != nil {
@@ -1732,7 +1787,7 @@ func TestVerboseGatesCommandOutput(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
-	t.Setenv("EDITOR", "true") // no-op editor: the pre-populated body is sent as-is
+	t.Setenv("EDITOR", noopSaveEditor(t)) // editor that saves the file unchanged: the pre-populated body is sent as-is
 
 	var buf bytes.Buffer
 	logging.SetOutput(&buf)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -190,6 +191,10 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 						// the saved body as the request body.
 						bodyBytes, contentType, err = fetchEditBody(pi, fullURL, headerFlags, cookieFlags, sensitive)
 						if err != nil {
+							if errors.Is(err, body.ErrEditorCancelled) {
+								fmt.Fprintln(os.Stderr, "request cancelled: editor exited without saving")
+								return nil
+							}
 							return err
 						}
 					case pi.Method == http.MethodPost && pi.Operation.Body != nil:
@@ -199,6 +204,10 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 						// the editor's YAML; anything else is sent verbatim).
 						edited, err := body.EditRequestBody(pi.Operation.Body)
 						if err != nil {
+							if errors.Is(err, body.ErrEditorCancelled) {
+								fmt.Fprintln(os.Stderr, "request cancelled: editor exited without saving")
+								return nil
+							}
 							return err
 						}
 						bodyBytes, err = body.EncodeRequestBody(edited, pi.Operation.Body.MediaType)

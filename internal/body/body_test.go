@@ -2,6 +2,9 @@ package body
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -341,6 +344,46 @@ func TestYamlNodeToBytes(t *testing.T) {
 	t.Run("nil node renders nothing", func(t *testing.T) {
 		if out := YamlNodeToBytes(nil, "application/json"); out != nil {
 			t.Errorf("expected nil, got %s", out)
+		}
+	})
+}
+
+func TestEditRawBodySaveAndCancel(t *testing.T) {
+	t.Run("exiting without saving cancels", func(t *testing.T) {
+		t.Setenv("EDITOR", "true") // exits 0 without touching the file, like vim's :q!
+		_, err := EditRawBody([]byte("name: fido\n"), "application/json")
+		if !errors.Is(err, ErrEditorCancelled) {
+			t.Fatalf("EditRawBody() error = %v, want ErrEditorCancelled", err)
+		}
+	})
+
+	t.Run("saving proceeds with the saved bytes", func(t *testing.T) {
+		script := filepath.Join(t.TempDir(), "edit.sh")
+		if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf 'name: rex\n' > \"$1\"\n"), 0o755); err != nil {
+			t.Fatalf("failed to write editor script: %v", err)
+		}
+		t.Setenv("EDITOR", script)
+		got, err := EditRawBody([]byte("name: fido\n"), "application/json")
+		if err != nil {
+			t.Fatalf("EditRawBody() error = %v", err)
+		}
+		if !strings.Contains(string(got), "rex") {
+			t.Errorf("EditRawBody() = %q, want the saved body", got)
+		}
+	})
+
+	t.Run("saving unchanged content proceeds", func(t *testing.T) {
+		script := filepath.Join(t.TempDir(), "edit.sh")
+		if err := os.WriteFile(script, []byte("#!/bin/sh\ncp \"$1\" \"$1.saved\" && mv \"$1.saved\" \"$1\"\n"), 0o755); err != nil {
+			t.Fatalf("failed to write editor script: %v", err)
+		}
+		t.Setenv("EDITOR", script)
+		got, err := EditRawBody([]byte("name: fido\n"), "application/json")
+		if err != nil {
+			t.Fatalf("EditRawBody() error = %v, want the prefill sent after an unchanged save", err)
+		}
+		if !strings.Contains(string(got), "fido") {
+			t.Errorf("EditRawBody() = %q, want the unchanged prefill", got)
 		}
 	})
 }

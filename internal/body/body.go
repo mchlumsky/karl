@@ -3,6 +3,7 @@ package body
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,6 +14,11 @@ import (
 
 	"karl/internal/helpers"
 )
+
+// ErrEditorCancelled is returned when the editor exits without saving the
+// temporary body file (e.g. vim's :q! or nano's Ctrl-X → N): the user backed
+// out, so the request must not be sent.
+var ErrEditorCancelled = errors.New("editor exited without saving")
 
 // RequestBody describes an operation's request body as extracted from the spec.
 type RequestBody struct {
@@ -279,7 +285,8 @@ func ExampleBody(rb *RequestBody) []byte {
 
 // EditRequestBody opens the editor named by $EDITOR (falling back to vi) on a
 // temporary file pre-populated with the example request body and returns the
-// saved bytes. YAML and JSON media types are presented as YAML; any other
+// saved bytes. Exiting the editor without saving cancels the operation and
+// yields ErrEditorCancelled. YAML and JSON media types are presented as YAML; any other
 // media type is presented verbatim (the saved bytes are sent unchanged). When
 // the spec declares a schema, each field is annotated with a "# required" or
 // "# optional" comment; the comments are dropped when the edited body is
@@ -418,7 +425,8 @@ func annotateNode(node *yaml.Node, schema *BodySchema) {
 
 // EditRawBody opens the editor named by $EDITOR (falling back to vi) on a
 // temporary file pre-populated with prefill and returns the edited bytes once
-// the editor exits. YAML and JSON media types are rendered as YAML for the
+// the editor exits. Exiting without saving cancels the operation and yields
+// ErrEditorCancelled. YAML and JSON media types are rendered as YAML for the
 // editor; any other media type is presented verbatim.
 func EditRawBody(prefill []byte, mediaType string) ([]byte, error) {
 	presented, err := presentForEditor(prefill, mediaType)
@@ -450,6 +458,7 @@ func presentForEditor(data []byte, mediaType string) ([]byte, error) {
 func editorCommentBlock(mediaType string) []byte {
 	return []byte(fmt.Sprintf(`# Request body for this operation, presented as YAML.
 # Edit it, then save and exit the editor to send the request.
+# Exiting without saving cancels the request.
 # The body is converted to %s (the media type declared by the spec)
 # before sending; comments like this block are not sent.
 `, mediaType))
@@ -470,12 +479,19 @@ func editorFileExt(mediaType string) string {
 
 // editFile writes prefill to a new temporary file with the given extension,
 // opens $EDITOR on it, and returns the edited bytes once the editor exits.
+// When the editor exits without writing the file back (e.g. vim's :q!), the
+// operation is cancelled and ErrEditorCancelled is returned.
 func editFile(prefill []byte, ext string) ([]byte, error) {
 	tmpName, err := writeTempBody(prefill, ext)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = os.Remove(tmpName) }()
+
+	before, err := os.Stat(tmpName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to stat temporary request body file: %w", err)
+	}
 
 	editor := editorCommand()
 	cmd := exec.Command(editor[0], append(editor[1:], tmpName)...)
@@ -486,6 +502,16 @@ func editFile(prefill []byte, ext string) ([]byte, error) {
 		return nil, fmt.Errorf("editor %q failed: %w", editor[0], err)
 	}
 
+	// Editors touch the file on every save, even when the content is
+	// unchanged, so an untouched file means the user exited without saving.
+	after, err := os.Stat(tmpName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read edited request body: %w", err)
+	}
+	if !fileWritten(before, after) {
+		return nil, ErrEditorCancelled
+	}
+
 	data, err := os.ReadFile(tmpName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read edited request body: %w", err)
@@ -494,6 +520,15 @@ func editFile(prefill []byte, ext string) ([]byte, error) {
 		return nil, fmt.Errorf("request body is empty after editing; nothing to send")
 	}
 	return data, nil
+}
+
+// fileWritten reports whether the editor saved the file: a save changes its
+// size or modification time (or replaces it with a new file, changing the
+// inode), so an unchanged stat means the user exited without saving.
+func fileWritten(before, after os.FileInfo) bool {
+	return before.Size() != after.Size() ||
+		!before.ModTime().Equal(after.ModTime()) ||
+		!os.SameFile(before, after)
 }
 
 // writeTempBody writes the pre-populated request body to a new temporary file
