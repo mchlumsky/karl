@@ -36,8 +36,8 @@ kind: Config
 apis:
   - name: petstore            # local spec
     spec: ./openapi.json
-  - name: github              # remote spec, fetched and cached over HTTPS
-    spec: https://raw.githubusercontent.com/github/rest-api-description/refs/heads/main/descriptions/ghes-3.23/ghes-3.23.json
+  - name: pokeapi             # remote spec, fetched and cached over HTTPS
+    spec: https://raw.githubusercontent.com/PokeAPI/pokeapi/refs/heads/master/openapi.yml
 ```
 
 One subcommand per operation appears, named after the operation's
@@ -45,7 +45,7 @@ One subcommand per operation appears, named after the operation's
 
 ```sh
 karl --api petstore list-pets
-karl --api github repos-list-for-authenticated-user
+karl --api pokeapi pokemon_list
 ```
 
 See [Configuration](#configuration) for optional fields such as `baseURL`,
