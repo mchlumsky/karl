@@ -50,7 +50,10 @@ headers, verbose diagnostics, output formats, and environment variables.`,
   karl --api petstore get-pets
 
   # Override the base URL from the spec
-  KARL_BASE_URL=https://staging.example.com karl get-pets`,
+  KARL_BASE_URL=https://staging.example.com karl get-pets
+
+  # Pipe a request body in from stdin instead of the editor
+  echo '{"title":"Dune"}' | karl create-book --stdin`,
 		// Report failures as the error message alone; without this cobra would
 		// dump the full usage block (every generated subcommand included)
 		// after each error. The root flag also silences usage for subcommand
@@ -114,6 +117,12 @@ headers, verbose diagnostics, output formats, and environment variables.`,
 	// a dry run: those steps have side effects. --dry-run implies --verbose
 	// so the dump is always shown.
 	rootCmd.PersistentFlags().Bool("dry-run", false, "print the request that would be sent, without sending it")
+
+	// The --stdin flag reads the request body from standard input instead of
+	// opening $EDITOR, for POST, PUT, and PATCH operations: e.g.
+	// echo '{"title":"Dune"}' | karl create-book --stdin. Generated commands
+	// read it from their (inherited) flag set during RunE.
+	rootCmd.PersistentFlags().Bool("stdin", false, "read the request body from stdin instead of opening $EDITOR (POST, PUT, PATCH)")
 
 	// The --insecure flag skips TLS certificate verification, for APIs served
 	// with a self-signed or internal certificate authority. It is applied

@@ -159,6 +159,11 @@ request exactly as given.
   Exiting without saving cancels the operation. If the GET fails, the editor is
   pre-populated with an example body generated from the spec when one is
   declared.
+- The global `--stdin` flag reads the request body from standard input instead
+  of opening the editor, for POST, PUT, and PATCH operations. The piped bytes
+  are interpreted as YAML (JSON counts) and converted to the media type the
+  spec declares; when the spec declares none, the body is sent as JSON. Empty
+  stdin is an error, and `--stdin` is rejected on methods that take no body.
 - Operations with non-standard methods (e.g. WebDAV's `PROPFIND`) are printed as
   a dry run.
 
@@ -176,7 +181,12 @@ error message reaches you. karl identifies itself with
 YAML and JSON request bodies are presented in the editor as YAML and converted
 back to the media type the spec declares before sending. Bodies with any other
 media type (e.g. `application/xml`) are presented and sent verbatim: the bytes
-saved in the editor are sent unchanged with the spec's `Content-Type`.
+saved in the editor are sent unchanged with the spec's `Content-Type`. The same
+conversion applies to a body piped in with `--stdin`.
+
+```sh
+echo '{"title":"Dune","author":"Frank Herbert"}' | karl create-book --stdin
+```
 
 ## Base URL
 

@@ -1,9 +1,11 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -185,6 +187,15 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 					var bodyBytes []byte
 					contentType := ""
 					switch {
+					case flagEnabled(cmd, stdinFlag) && pi.Method != http.MethodPost && pi.Method != http.MethodPut && pi.Method != http.MethodPatch:
+						return fmt.Errorf("--stdin can only be used with POST, PUT, and PATCH operations")
+					case flagEnabled(cmd, stdinFlag):
+						// --stdin flow: the request body is read from standard
+						// input instead of being composed in $EDITOR.
+						bodyBytes, contentType, err = readStdinBody(pi.Operation.Body)
+						if err != nil {
+							return err
+						}
 					case pi.Method == http.MethodPut, pi.Method == http.MethodPatch:
 						// PUT/PATCH flow: fetch the current representation of the
 						// resource with a GET request, open it in $EDITOR, and send
@@ -372,6 +383,37 @@ func fetchEditBody(pi spec.PathItem, fullURL string, headerFlags, cookieFlags ma
 // forceFlag names the global flag that skips karl's client-side validation of
 // generated commands (required parameters, enum, pattern, numeric bounds).
 const forceFlag = "force"
+
+// stdinFlag names the global flag that reads the request body from standard
+// input instead of opening $EDITOR (POST, PUT, and PATCH operations).
+const stdinFlag = "stdin"
+
+// readStdinBody reads the whole request body from standard input and converts
+// it to the wire format the spec declares: YAML and JSON media types are
+// interpreted as YAML (JSON is a subset) and converted; any other media type is
+// sent verbatim. When the spec declares no media type, the body is sent as
+// JSON. Empty stdin is an error: there would be nothing to send.
+func readStdinBody(declared *body.RequestBody) ([]byte, string, error) {
+	data, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to read request body from stdin: %w", err)
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, "", errors.New("request body from stdin is empty; nothing to send")
+	}
+	mediaType := ""
+	if declared != nil {
+		mediaType = declared.MediaType
+	}
+	if mediaType == "" {
+		mediaType = "application/json"
+	}
+	encoded, err := body.EncodeRequestBody(data, mediaType)
+	if err != nil {
+		return nil, "", err
+	}
+	return encoded, mediaType, nil
+}
 
 // dryRunFlag names the global flag that prints the request that would be sent
 // instead of sending it.

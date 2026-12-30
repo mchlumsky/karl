@@ -1138,6 +1138,184 @@ func TestPostCommandSendsRequestBodyViaEditor(t *testing.T) {
 	}
 }
 
+// withStdin swaps os.Stdin for a pipe pre-filled with content, restoring the
+// original after the test.
+func withStdin(t *testing.T, content string) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("failed to create stdin pipe: %v", err)
+	}
+	if _, err := w.WriteString(content); err != nil {
+		t.Fatalf("failed to write stdin pipe: %v", err)
+	}
+	_ = w.Close()
+	old := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() {
+		os.Stdin = old
+		_ = r.Close()
+	})
+}
+
+// registerStdinFlag registers the --stdin flag on a standalone generated
+// command, the way the root command does in production.
+func registerStdinFlag(cmd *cobra.Command) {
+	cmd.PersistentFlags().Bool("stdin", false, "")
+}
+
+// TestPostCommandReadsBodyFromStdin verifies that --stdin sends the piped body
+// as the request body instead of opening $EDITOR. The EDITOR is set to a script
+// that fails, so the test also proves the editor is not invoked.
+func TestPostCommandReadsBodyFromStdin(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusCreated, ""))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+	t.Setenv("EDITOR", "false") // the editor must not run when --stdin is given
+
+	cmds := loadFixture(t, "fixture-openapi-3.0/openapi.yaml")
+	cmd := findCmd(t, cmds, "create-book")
+	registerStdinFlag(cmd)
+
+	withStdin(t, `{"title":"Dune","author":"Herbert"}`)
+	if err := runCommand(t, cmd, "--stdin"); err != nil {
+		t.Fatalf("command failed: %v", err)
+	}
+
+	if rr.count() != 1 {
+		t.Fatalf("expected 1 request, got %d", rr.count())
+	}
+	got := rr.last(t)
+	if got.method != http.MethodPost || got.path != "/books" {
+		t.Errorf("request = %s %s, want POST /books", got.method, got.path)
+	}
+	if ct := got.headers.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(got.body), &parsed); err != nil {
+		t.Fatalf("request body is not valid JSON: %v (body: %q)", err, got.body)
+	}
+	if parsed["title"] != "Dune" || parsed["author"] != "Herbert" {
+		t.Errorf("sent body = %v, want the stdin content", parsed)
+	}
+}
+
+// TestPostStdinYAMLConvertedToJSON verifies that a YAML body piped into a JSON
+// endpoint is converted to JSON before sending.
+func TestPostStdinYAMLConvertedToJSON(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusCreated, ""))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+	t.Setenv("EDITOR", "false")
+
+	cmds := loadFixture(t, "fixture-openapi-3.0/openapi.yaml")
+	cmd := findCmd(t, cmds, "create-book")
+	registerStdinFlag(cmd)
+
+	withStdin(t, "title: Dune\nauthor: Herbert\n")
+	if err := runCommand(t, cmd, "--stdin"); err != nil {
+		t.Fatalf("command failed: %v", err)
+	}
+
+	got := rr.last(t)
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(got.body), &parsed); err != nil {
+		t.Fatalf("request body is not valid JSON: %v (body: %q)", err, got.body)
+	}
+	if parsed["title"] != "Dune" {
+		t.Errorf("sent body = %v, want title Dune", parsed)
+	}
+}
+
+// TestPutCommandReadsBodyFromStdin verifies that --stdin skips the PUT/PATCH
+// fetch-then-edit flow entirely: the piped body is sent directly, with no GET
+// for the current representation.
+func TestPutCommandReadsBodyFromStdin(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusOK, ""))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+	t.Setenv("EDITOR", "false")
+
+	cmds := loadFixture(t, "fixture-openapi-3.2/openapi.yaml")
+	cmd := findCmd(t, cmds, "update-weather-by-city-id")
+	registerStdinFlag(cmd)
+
+	withStdin(t, `{"cityId":"berlin","temperature":12}`)
+	if err := runCommand(t, cmd, "berlin", "--stdin"); err != nil {
+		t.Fatalf("command failed: %v", err)
+	}
+
+	if rr.count() != 1 {
+		t.Fatalf("expected exactly 1 request (no GET), got %d", rr.count())
+	}
+	got := rr.last(t)
+	if got.method != http.MethodPut {
+		t.Errorf("method = %q, want PUT", got.method)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(got.body), &parsed); err != nil {
+		t.Fatalf("request body is not valid JSON: %v (body: %q)", err, got.body)
+	}
+	if parsed["temperature"] != float64(12) {
+		t.Errorf("sent body = %v, want temperature 12", parsed)
+	}
+}
+
+// TestStdinEmptyBodyErrors verifies that empty stdin is reported as an error
+// instead of sending a bodyless request.
+func TestStdinEmptyBodyErrors(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusCreated, ""))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+	t.Setenv("EDITOR", "false")
+
+	cmds := loadFixture(t, "fixture-openapi-3.0/openapi.yaml")
+	cmd := findCmd(t, cmds, "create-book")
+	registerStdinFlag(cmd)
+
+	withStdin(t, "   \n")
+	err := runCommand(t, cmd, "--stdin")
+	if err == nil {
+		t.Fatal("expected error for empty stdin body")
+	}
+	if !strings.Contains(err.Error(), "empty") {
+		t.Errorf("error %q should mention the empty body", err)
+	}
+	if rr.count() != 0 {
+		t.Errorf("expected no request to be sent, got %d", rr.count())
+	}
+}
+
+// TestStdinUnsupportedMethodErrors verifies that --stdin is rejected on methods
+// that do not take a request body.
+func TestStdinUnsupportedMethodErrors(t *testing.T) {
+	var rr requestRecorder
+	srv := httptest.NewServer(rr.handler(http.StatusOK, `{"ok":true}`))
+	t.Cleanup(srv.Close)
+	t.Setenv(httpclient.BaseURLEnvVar, srv.URL)
+
+	cmds := loadFixture(t, "fixture-openapi-3.0/openapi.yaml")
+	cmd := findCmd(t, cmds, "list-books")
+	registerStdinFlag(cmd)
+
+	withStdin(t, `{"title":"Dune"}`)
+	err := runCommand(t, cmd, "--stdin")
+	if err == nil {
+		t.Fatal("expected error for --stdin on a bodyless method")
+	}
+	if !strings.Contains(err.Error(), "--stdin") {
+		t.Errorf("error %q should mention --stdin", err)
+	}
+	if rr.count() != 0 {
+		t.Errorf("expected no request to be sent, got %d", rr.count())
+	}
+}
+
 // loadFixture loads a spec fixture and returns its generated commands.
 func loadFixture(t *testing.T, fixture string) []*cobra.Command {
 	t.Helper()
