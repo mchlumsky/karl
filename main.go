@@ -10,13 +10,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"karl/internal/cache"
-	"karl/internal/commands"
-	"karl/internal/config"
-	"karl/internal/httpclient"
-	"karl/internal/inject"
-	"karl/internal/logging"
-	"karl/internal/spec"
+	"github.com/mchlumsky/karl/internal/cache"
+	"github.com/mchlumsky/karl/internal/commands"
+	"github.com/mchlumsky/karl/internal/config"
+	"github.com/mchlumsky/karl/internal/httpclient"
+	"github.com/mchlumsky/karl/internal/inject"
+	"github.com/mchlumsky/karl/internal/logging"
+	"github.com/mchlumsky/karl/internal/spec"
 )
 
 // Version information, injected at build time via -ldflags (see .goreleaser.yaml).

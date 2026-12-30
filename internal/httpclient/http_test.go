@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"karl/internal/logging"
-	"karl/internal/spec"
+	"github.com/mchlumsky/karl/internal/logging"
+	"github.com/mchlumsky/karl/internal/spec"
 )
 
 // stubDoc is a minimal spec.SpecDoc implementation for unit-testing base URL resolution.

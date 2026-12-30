@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"karl/internal/spec"
+	"github.com/mchlumsky/karl/internal/spec"
 )
 
 func TestRequired(t *testing.T) {

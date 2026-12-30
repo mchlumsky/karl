@@ -1,4 +1,4 @@
-module karl
+module github.com/mchlumsky/karl
 
 go 1.27.5
 

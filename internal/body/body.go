@@ -12,7 +12,7 @@ import (
 	"github.com/speakeasy-api/openapi/jsonschema/oas3"
 	"go.yaml.in/yaml/v3"
 
-	"karl/internal/helpers"
+	"github.com/mchlumsky/karl/internal/helpers"
 )
 
 // ErrEditorCancelled is returned when the editor exits without saving the

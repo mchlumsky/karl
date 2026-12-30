@@ -16,8 +16,8 @@ import (
 	"github.com/speakeasy-api/openapi/swagger"
 	"go.yaml.in/yaml/v3"
 
-	"karl/internal/body"
-	"karl/internal/helpers"
+	"github.com/mchlumsky/karl/internal/body"
+	"github.com/mchlumsky/karl/internal/helpers"
 )
 
 // DetectFormat checks the first bytes of a file to determine if it's OpenAPI 3.x or Swagger 2.0.

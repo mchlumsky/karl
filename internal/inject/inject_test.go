@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"karl/internal/config"
+	"github.com/mchlumsky/karl/internal/config"
 )
 
 // sh returns the argv that runs command through the shell, mirroring the

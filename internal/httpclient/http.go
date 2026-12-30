@@ -14,11 +14,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"karl/internal/body"
-	"karl/internal/config"
-	"karl/internal/highlight"
-	"karl/internal/logging"
-	"karl/internal/spec"
+	"github.com/mchlumsky/karl/internal/body"
+	"github.com/mchlumsky/karl/internal/config"
+	"github.com/mchlumsky/karl/internal/highlight"
+	"github.com/mchlumsky/karl/internal/logging"
+	"github.com/mchlumsky/karl/internal/spec"
 )
 
 // BaseURLEnvVar overrides the base URL derived from the spec.

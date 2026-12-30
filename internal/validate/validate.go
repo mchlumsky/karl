@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"karl/internal/spec"
+	"github.com/mchlumsky/karl/internal/spec"
 )
 
 // Required returns an error listing every missing required parameter, or nil

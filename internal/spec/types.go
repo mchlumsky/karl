@@ -1,6 +1,6 @@
 package spec
 
-import "karl/internal/body"
+import "github.com/mchlumsky/karl/internal/body"
 
 // SpecDoc is an interface that abstracts over both OpenAPI 3.x and Swagger 2.0 documents.
 type SpecDoc interface {
