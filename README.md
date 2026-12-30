@@ -25,6 +25,44 @@ brew install karl
 
 The cask installs shell completions for bash, zsh, and fish alongside the binary.
 
+### DEB and RPM packages
+
+karl is published as `.deb` and `.rpm` packages (built with
+[GoReleaser](https://goreleaser.com) and compressed with UPX) to a public
+[Fury.io](https://fury.io) repository and to
+[GitHub Releases](https://github.com/mchlumsky/karl/releases).
+
+**Debian and Ubuntu (APT)** — add the Fury repository and install. The
+repository is public and unsigned, so `trusted=yes` is required:
+
+```sh
+echo "deb [trusted=yes] https://apt.fury.io/mchlumsky/ /" | sudo tee /etc/apt/sources.list.d/mchlumsky.list
+sudo apt update
+sudo apt install karl
+```
+
+**Fedora, RHEL, and other RPM systems (DNF/YUM)** — create a repository file
+and install:
+
+```sh
+sudo tee /etc/yum.repos.d/mchlumsky.repo <<'EOF'
+[mchlumsky]
+name=mchlumsky
+baseurl=https://yum.fury.io/mchlumsky/
+enabled=1
+gpgcheck=0
+EOF
+sudo dnf install karl
+```
+
+Packages are available for `amd64`/`x86_64` and `arm64`/`aarch64`. Both install
+shell completions for bash, zsh, and fish alongside the binary.
+
+Alternatively, download the package for your architecture directly from
+[GitHub Releases](https://github.com/mchlumsky/karl/releases) and install it
+with `sudo apt install ./karl_<version>_<arch>.deb` or `sudo dnf install
+./karl-<version>-1.<arch>.rpm`.
+
 ## Getting started
 
 Create a `karl.yaml` declaring the APIs you want. A `spec` can be a local
