@@ -19,10 +19,10 @@ import (
 	"github.com/spf13/pflag"
 	"go.yaml.in/yaml/v3"
 
-	"karl/internal/config"
-	"karl/internal/httpclient"
-	"karl/internal/logging"
-	"karl/internal/spec"
+	"github.com/mchlumsky/karl/internal/config"
+	"github.com/mchlumsky/karl/internal/httpclient"
+	"github.com/mchlumsky/karl/internal/logging"
+	"github.com/mchlumsky/karl/internal/spec"
 )
 
 // findCmd finds a generated command by name.

@@ -12,13 +12,13 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"karl/internal/body"
-	"karl/internal/config"
-	"karl/internal/httpclient"
-	"karl/internal/inject"
-	"karl/internal/logging"
-	"karl/internal/spec"
-	"karl/internal/validate"
+	"github.com/mchlumsky/karl/internal/body"
+	"github.com/mchlumsky/karl/internal/config"
+	"github.com/mchlumsky/karl/internal/httpclient"
+	"github.com/mchlumsky/karl/internal/inject"
+	"github.com/mchlumsky/karl/internal/logging"
+	"github.com/mchlumsky/karl/internal/spec"
+	"github.com/mchlumsky/karl/internal/validate"
 )
 
 // Options carries the per-API settings that apply to every command karl

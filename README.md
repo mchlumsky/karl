@@ -63,6 +63,17 @@ Alternatively, download the package for your architecture directly from
 with `sudo apt install ./karl_<version>_<arch>.deb` or `sudo dnf install
 ./karl-<version>-1.<arch>.rpm`.
 
+### Go install
+
+With [Go](https://go.dev) 1.27 or newer installed:
+
+```sh
+go install github.com/mchlumsky/karl@latest
+```
+
+The `karl` binary is placed in `$(go env GOPATH)/bin` (usually `~/go/bin`);
+make sure that directory is on your `PATH`.
+
 ## Getting started
 
 Create a `karl.yaml` declaring the APIs you want. A `spec` can be a local

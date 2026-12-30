@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"karl/internal/config"
+	"github.com/mchlumsky/karl/internal/config"
 )
 
 // DefaultTimeout bounds how long a single command may run. Commands that need

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"karl/internal/cache"
-	"karl/internal/config"
-	"karl/internal/logging"
+	"github.com/mchlumsky/karl/internal/cache"
+	"github.com/mchlumsky/karl/internal/config"
+	"github.com/mchlumsky/karl/internal/logging"
 )
 
 func TestResolveAPIName(t *testing.T) {
