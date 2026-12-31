@@ -13,7 +13,6 @@ appears.
 - [Configuration](#configuration)
 - [Multiple APIs](#multiple-apis)
 - [Base URL](#base-url)
-- [Injected headers and query parameters](#injected-headers-and-query-parameters)
 - [Output](#output)
 - [Environment variables](#environment-variables)
 - [Shell completion](#shell-completion)
@@ -131,7 +130,7 @@ The configuration must declare `apiVersion` (`karl/v1alpha1`) and `kind`
 apiVersion: karl/v1alpha1
 kind: Config
 httpTimeout: 30s        # timeout for HTTP client operations (optional, default 30s)
-apis:                   # optional list of APIs (see below)
+apis:                   # optional list of APIs
   - name: petstore
     spec: ./openapi.yaml
     baseURL: https://api.example.com/v1
@@ -143,12 +142,23 @@ apis:                   # optional list of APIs (see below)
         sensitive: true
 ```
 
-- `httpTimeout` bounds how long a single HTTP request may take (default 30s).
-- Each `apis` entry declares one API: a `name`, a `spec` (a filesystem path,
-  or an `http`/`https` URL; relative paths resolve against the directory of the
-  configuration file), an optional `baseURL` override, an optional `cacheTTL`
-  (a Go duration string such as `1h30m`, bounding how long a fetched remote
-  spec stays cached; default 3600s), and an optional `inject` list.
+### Options
+
+| Field                     | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                     |
+|---------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `apiVersion`              | Must be `karl/v1alpha1`.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `kind`                    | Must be `Config`.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `httpTimeout`             | Bounds how long a single HTTP request may take (Go duration, default `30s`).                                                                                                                                                                                                                                                                                                                                                  |
+| `apis`                    | Optional list of APIs; each entry declares one API (fields below).                                                                                                                                                                                                                                                                                                                                                            |
+| `apis[].name`             | The API's name; used by `--api`, `KARL_API`, and command-name selection (see Multiple APIs).                                                                                                                                                                                                                                                                                                                                 |
+| `apis[].spec`             | The API's specification: a filesystem path (relative paths resolve against the configuration file's directory) or an `http`/`https` URL. Remote specs are fetched with the API's `inject` rules applied as request headers, then cached (see `cacheTTL`).                                                                                                                                                    |
+| `apis[].baseURL`          | Overrides the base URL derived from the spec (see Base URL).                                                                                                                                                                                                                                                                                                                                                                 |
+| `apis[].cacheTTL`         | How long a fetched remote spec stays cached (Go duration such as `1h30m`, default `3600s`), stored under `$XDG_CACHE_HOME/karl` (default `~/.cache/karl`). While fresh, no fetch occurs; when stale, karl revalidates with the stored `ETag`/`Last-Modified` validators, and a `304 Not Modified` reuses the cached copy without transferring the body again.                                                             |
+| `apis[].inject`           | Optional list of rules whose command output becomes the value of a request header or query parameter (e.g. a bearer token from a credential helper). Explicit `--h-*`/`--q-*` flags win over injected values. Commands time out after 30 seconds.                                                                                                                                                            |
+| `apis[].inject[].command` | The command producing the value. Declared as a YAML string it runs through the shell (`sh -c`); declared as a list of arguments it runs without a shell.                                                                                                                                                                                                                                                                         |
+| `apis[].inject[].into`    | Which part of the request receives the value: `header` (default) or `query` (`path` is recognized but rejected).                                                                                                                                                                                                                                                                                                             |
+| `apis[].inject[].name`    | The header or query parameter's name.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `apis[].inject[].sensitive` | When `true`, masks the value in karl's diagnostic output (e.g. `--verbose` request logs).                                                                                                                                                                                                                                                                                                                                    |
 
 ## Multiple APIs
 
@@ -193,41 +203,6 @@ order of precedence:
 
 1. The `KARL_BASE_URL` environment variable
 2. The API's `baseURL` field in the configuration file (see above)
-
-## Injected headers and query parameters
-
-An API's `inject` list declares rules naming a command whose output becomes the
-value of a request header or query parameter (e.g. a bearer token fetched from
-a credential helper):
-
-```yaml
-apis:
-  - name: petstore
-    spec: ./openapi.yaml
-    inject:
-      - command: echo "Bearer $(gh auth token)"
-        into: header
-        name: Authorization
-        sensitive: true
-```
-
-- `into` names the part of the request the command output is injected into. It defaults to `header`; `header` and `query` are supported (`path` is recognized but rejected).
-- A `command` declared as a YAML string runs through the shell (`sh -c`); a
-  command declared as a list of arguments runs without a shell.
-- `sensitive: true` masks the header's value in karl's diagnostic output (e.g.
-  `--verbose` request logs).
-- Explicit `--h-*` flags take precedence over injected header values, and
-  explicit `--q-*` flags take precedence over injected query values.
-- Commands time out after 30 seconds.
-- When an API's `spec` is an `http`/`https` URL, karl fetches the
-  specification over HTTP, applying the API's `inject` rules as request
-  headers on that fetch, and caches the response under the XDG cache
-  directory (`$XDG_CACHE_HOME/karl`, defaulting to `~/.cache/karl`) for the
-  API's `cacheTTL` (default 3600 seconds); while the cached entry is fresh,
-  no fetch occurs. When the entry goes stale, karl revalidates it with the
-  stored `ETag`/`Last-Modified` validators (`If-None-Match`/
-  `If-Modified-Since`); a `304 Not Modified` response reuses the cached copy
-  without transferring the body again.
 
 ## Output
 
