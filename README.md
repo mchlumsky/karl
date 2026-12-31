@@ -135,6 +135,15 @@ apis:                   # optional list of APIs (see below)
   (a Go duration string such as `1h30m`, bounding how long a fetched remote
   spec stays cached; default 3600s), and an optional `inject` list.
 
+## Base URL
+
+The base URL is taken from the spec (`servers` for OpenAPI 3.x,
+`host`/`basePath`/`schemes` for Swagger 2.0). Two things can override it, in
+order of precedence:
+
+1. The `KARL_BASE_URL` environment variable
+2. The API's `baseURL` field in the configuration file (see above)
+
 ## How it works
 
 Specs come from the APIs declared in the configuration file (see Configuration
@@ -278,15 +287,6 @@ because those steps have side effects (running commands, opening an editor).
 
 karl identifies itself with `User-Agent: karl/<version>`; an explicit header
 flag wins over it.
-
-## Base URL
-
-The base URL is taken from the spec (`servers` for OpenAPI 3.x,
-`host`/`basePath`/`schemes` for Swagger 2.0). Two things can override it, in
-order of precedence:
-
-1. The `KARL_BASE_URL` environment variable
-2. The API's `baseURL` field in the configuration file (see above)
 
 ## TLS and proxies
 
