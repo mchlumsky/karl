@@ -6,6 +6,19 @@ client library to maintain, and nothing to keep in sync with the API. Declare
 your APIs in the configuration file and one subcommand per API operation
 appears.
 
+## Contents
+
+- [Installation](#installation)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Multiple APIs](#multiple-apis)
+- [Base URL](#base-url)
+- [Making requests](#making-requests)
+- [Environment variables](#environment-variables)
+- [Shell completion](#shell-completion)
+- [How it works](#how-it-works)
+- [Generated commands](#generated-commands)
+
 ## Installation
 
 ### Homebrew
@@ -100,112 +113,6 @@ karl --api pokeapi pokemon_list
 See [Configuration](#configuration) for optional fields such as `baseURL`,
 `cacheTTL`, and `inject`.
 
-## How it works
-
-Specs come from the APIs declared in the configuration file (see Configuration
-below): karl generates commands for the API selected by the `--api` flag, the
-name karl was invoked under, or the `KARL_API` environment variable,
-defaulting to the first declared API. Each API's `spec` is a filesystem path
-or an `http`/`https` URL.
-
-Both OpenAPI 3.x and Swagger 2.0 are supported. The spec is parsed and a cobra
-command tree is built from it: one subcommand per operation, named after the
-operation's `operationId` in kebab-case (falling back to method + path when
-there is none).
-
-## Generated commands
-
-Each operation becomes a subcommand. The operation's parameters map onto the
-command line as follows:
-
-| Parameter location | Becomes        | Example                  |
-|-------------------|----------------|--------------------------|
-| path              | positional args, ordered by appearance | `karl get-pet {petId}` |
-| query             | `--q-{name}` flag | `karl get-pets --q-limit 10` |
-| header            | `--h-{name}` flag | `karl get-pets --h-accept application/json` |
-| cookie            | `--c-{name}` flag | `karl get-pets --c-session abc123` |
-
-Flag names are lowercased and sanitized to `[a-zA-Z0-9-]` (underscores become
-hyphens).
-
-A query parameter declared as `type: array` gets a repeatable flag: pass it
-once per value, and karl sends them as repeated query keys (`--q-tags a
---q-tags b` → `?tags=a&tags=b`), the OpenAPI default for arrays without a
-`style`/`explode` override.
-
-### Parameter validation
-
-Before sending a request, karl checks the values you supplied against the
-constraints the spec declares:
-
-- **Required** query, header, and cookie parameters must be provided; missing
-  ones are reported together in a single error.
-- **enum**, **pattern**, and numeric **minimum/maximum** constraints are
-  enforced on positional path arguments and flag values alike.
-
-The global `--force` flag skips all client-side validation and sends the
-request exactly as given.
-
-## Making requests
-
-- **GET, HEAD, DELETE, OPTIONS, TRACE** are executed as real HTTP requests.
-- **POST** operations with a request body open `$EDITOR` (falling back to `vi`)
-  pre-populated with an example request body (the spec's declared example if
-  present, otherwise one generated from the body schema). Saving and exiting
-  sends the edited file as the request body; exiting without saving (e.g. vim's
-  `:q!`) cancels the operation and no request is sent.
-- **PUT** and **PATCH** first fetch the current representation of the resource
-  with a GET request, open it in `$EDITOR`, and send the saved file as the body.
-  Exiting without saving cancels the operation. If the GET fails, the editor is
-  pre-populated with an example body generated from the spec when one is
-  declared.
-- The global `--stdin` flag reads the request body from standard input instead
-  of opening the editor, for POST, PUT, and PATCH operations. The piped bytes
-  are interpreted as YAML (JSON counts) and converted to the media type the
-  spec declares; when the spec declares none, the body is sent as JSON. Empty
-  stdin is an error, and `--stdin` is rejected on methods that take no body.
-- Operations with non-standard methods (e.g. WebDAV's `PROPFIND`) are printed as
-  a dry run.
-
-The `--dry-run` flag prints the request karl would send — method, URL,
-headers, query parameters, cookies, path parameters — to stderr and exits
-without sending. Injected headers and editor-composed bodies are not part of a
-dry run, because those steps have side effects (running commands, opening an
-editor). `--dry-run` implies `--verbose` so the dump is always shown.
-
-When the server responds with a 4xx or 5xx status, karl exits non-zero and the
-error includes the response body (truncated to 512 bytes), so the API's own
-error message reaches you. karl identifies itself with
-`User-Agent: karl/<version>`; an explicit header flag wins over it.
-
-YAML and JSON request bodies are presented in the editor as YAML and converted
-back to the media type the spec declares before sending. Bodies with any other
-media type (e.g. `application/xml`) are presented and sent verbatim: the bytes
-saved in the editor are sent unchanged with the spec's `Content-Type`. The same
-conversion applies to a body piped in with `--stdin`.
-
-```sh
-echo '{"title":"Dune","author":"Frank Herbert"}' | karl create-book --stdin
-```
-
-## Base URL
-
-The base URL is taken from the spec (`servers` for OpenAPI 3.x,
-`host`/`basePath`/`schemes` for Swagger 2.0). Two things can override it, in
-order of precedence:
-
-1. The `KARL_BASE_URL` environment variable
-2. The API's `baseURL` field in the configuration file (see below)
-
-## TLS and proxies
-
-karl verifies TLS certificates against the system trust store and honors the
-standard proxy environment variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`).
-The global `--insecure` flag disables certificate verification for every
-request karl makes, including fetching remote specifications — useful for
-servers with self-signed or internal certificates. Proxy environment variables
-continue to apply when `--insecure` is set.
-
 ## Configuration
 
 The configuration file is discovered in this order:
@@ -222,7 +129,7 @@ The configuration must declare `apiVersion` (`karl/v1alpha1`) and `kind`
 apiVersion: karl/v1alpha1
 kind: Config
 httpTimeout: 30s        # timeout for HTTP client operations (optional, default 30s)
-apis:                   # optional list of APIs (see below)
+apis:                   # optional list of APIs
   - name: petstore
     spec: ./openapi.yaml
     baseURL: https://api.example.com/v1
@@ -234,12 +141,23 @@ apis:                   # optional list of APIs (see below)
         sensitive: true
 ```
 
-- `httpTimeout` bounds how long a single HTTP request may take (default 30s).
-- Each `apis` entry declares one API: a `name`, a `spec` (a filesystem path,
-  or an `http`/`https` URL; relative paths resolve against the directory of the
-  configuration file), an optional `baseURL` override, an optional `cacheTTL`
-  (a Go duration string such as `1h30m`, bounding how long a fetched remote
-  spec stays cached; default 3600s), and an optional `inject` list.
+### Options
+
+| Field                       | Type                      | Default          | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                     |
+|-----------------------------|---------------------------|------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `apiVersion`                | string                    | — (required)     | Must be `karl/v1alpha1`.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `kind`                      | string                    | — (required)     | Must be `Config`.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `httpTimeout`               | Go duration string        | `30s`            | Bounds how long a single HTTP request may take.                                                                                                                                                                                                                                                                                                                                                                              |
+| `apis`                      | list of objects           | —                | Optional list of APIs; each entry declares one API (fields below).                                                                                                                                                                                                                                                                                                                                                          |
+| `apis[].name`               | string                    | — (required)     | The API's name; used by `--api`, `KARL_API`, and command-name selection (see Multiple APIs).                                                                                                                                                                                                                                                                                                                                 |
+| `apis[].spec`               | string (path or URL)      | — (required)     | The API's specification: a filesystem path (relative paths resolve against the configuration file's directory) or an `http`/`https` URL. Remote specs are fetched with the API's `inject` rules applied as request headers, then cached (see `cacheTTL`).                                                                                                                                                    |
+| `apis[].baseURL`            | string (URL)              | from the spec    | Overrides the base URL derived from the spec (see Base URL).                                                                                                                                                                                                                                                                                                                                                                 |
+| `apis[].cacheTTL`           | Go duration string        | `3600s`          | How long a fetched remote spec stays cached (e.g. `1h30m`), stored under `$XDG_CACHE_HOME/karl` (default `~/.cache/karl`). While fresh, no fetch occurs; when stale, karl revalidates with the stored `ETag`/`Last-Modified` validators, and a `304 Not Modified` reuses the cached copy without transferring the body again.                                                             |
+| `apis[].inject`             | list of objects           | —                | Optional list of rules whose command output becomes the value of a request header or query parameter (e.g. a bearer token from a credential helper). Explicit `--h-*`/`--q-*` flags win over injected values. Commands time out after 30 seconds.                                                                                                                                                            |
+| `apis[].inject[].command`   | string or list of strings | — (required)     | The command producing the value. Declared as a YAML string it runs through the shell (`sh -c`); declared as a list of arguments it runs without a shell.                                                                                                                                                                                                                                                                         |
+| `apis[].inject[].into`      | string                    | `header`         | Which part of the request receives the value: `header` or `query` (`path` is recognized but rejected).                                                                                                                                                                                                                                                                                                                       |
+| `apis[].inject[].name`      | string                    | — (required)     | The header or query parameter's name.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `apis[].inject[].sensitive` | boolean                   | `false`          | When `true`, masks the value in karl's diagnostic output (e.g. `--verbose` request logs).                                                                                                                                                                                                                                                                                                                                    |
 
 ## Multiple APIs
 
@@ -276,73 +194,67 @@ This pairs especially well with per-environment credentials via `inject`: one
 link per environment, each pulling its token from a different credential
 helper, with nothing to remember at the command line.
 
-## Injected headers and query parameters
+## Base URL
 
-An API's `inject` list declares rules naming a command whose output becomes the
-value of a request header or query parameter (e.g. a bearer token fetched from
-a credential helper):
+The base URL is taken from the spec (`servers` for OpenAPI 3.x,
+`host`/`basePath`/`schemes` for Swagger 2.0). Two things can override it, in
+order of precedence:
 
-```yaml
-apis:
-  - name: petstore
-    spec: ./openapi.yaml
-    inject:
-      - command: echo "Bearer $(gh auth token)"
-        into: header
-        name: Authorization
-        sensitive: true
+1. The `KARL_BASE_URL` environment variable
+2. The API's `baseURL` field in the configuration file (see above)
+
+## Making requests
+
+How karl builds and sends a request depends on the method and the flags you
+passed:
+
+```mermaid
+flowchart TD
+    A[karl subcommand] --> B{"--dry-run?"}
+    B -- yes --> C["print method, URL, headers,<br/>query, cookies, path params<br/>to stderr and exit"]
+    B -- no --> D{"body needed?"}
+    D -- no --> G
+    D -- POST --> E["open $EDITOR pre-populated<br/>with an example body"]
+    D -- "PUT / PATCH" --> F["GET current resource,<br/>open it in $EDITOR"]
+    D -- "--stdin" --> H[read body from stdin]
+    E -- saved --> G
+    E -- "unsaved (e.g. :q!)" --> X[cancel, nothing sent]
+    F -- saved --> G
+    F -- "unsaved" --> X
+    F -- "GET failed" --> F2["editor pre-populated<br/>with a spec example, if any"]
+    F2 --> E
+    H --> G
+    G["convert body to the media type<br/>declared in the spec"] --> I[send the request]
+    I --> J{response}
+    J -- "2xx / 3xx" --> K[exit 0]
+    J -- "4xx / 5xx" --> L["exit non-zero, error includes<br/>the response body, truncated to 512 bytes"]
 ```
 
-- `into` names the part of the request the command output is injected into. It defaults to `header`; `header` and `query` are supported (`path` is recognized but rejected).
-- A `command` declared as a YAML string runs through the shell (`sh -c`); a
-  command declared as a list of arguments runs without a shell.
-- `sensitive: true` masks the header's value in karl's diagnostic output (e.g.
-  `--verbose` request logs).
-- Explicit `--h-*` flags take precedence over injected header values, and
-  explicit `--q-*` flags take precedence over injected query values.
-- Commands time out after 30 seconds.
-- When an API's `spec` is an `http`/`https` URL, karl fetches the
-  specification over HTTP, applying the API's `inject` rules as request
-  headers on that fetch, and caches the response under the XDG cache
-  directory (`$XDG_CACHE_HOME/karl`, defaulting to `~/.cache/karl`) for the
-  API's `cacheTTL` (default 3600 seconds); while the cached entry is fresh,
-  no fetch occurs. When the entry goes stale, karl revalidates it with the
-  stored `ETag`/`Last-Modified` validators (`If-None-Match`/
-  `If-Modified-Since`); a `304 Not Modified` response reuses the cached copy
-  without transferring the body again.
+### Request bodies
 
-## Verbose output
+- **GET, HEAD, DELETE, OPTIONS, TRACE** take no body and are sent as-is.
+- **POST** opens `$EDITOR` (falling back to `vi`) pre-populated with an example
+  request body: the spec's declared example if present, otherwise one generated
+  from the body schema. Saving and exiting sends the file as the body; exiting
+  without saving (e.g. vim's `:q!`) cancels the operation.
+- **PUT** and **PATCH** first fetch the current representation with a GET
+  request and open it in `$EDITOR`. If the GET fails, the editor is
+  pre-populated with a spec example when one is declared. Unsaved exit cancels.
+- **`--stdin`** reads the body from standard input instead of the editor, for
+  POST, PUT, and PATCH. Piped bytes are interpreted as YAML (JSON counts) and
+  converted to the media type the spec declares (JSON if none is declared).
+  Empty stdin is an error, and `--stdin` is rejected on methods that take no
+  body.
+- **Non-standard methods** (e.g. WebDAV's `PROPFIND`) are printed as a dry run.
 
-By default karl writes only the response body to stdout. The one exception is a
-warning when a spec fails to load: it goes to stderr (never stdout, which may
-be piped), and karl skips that spec so `karl -h` and other invocations keep
-working.
-The `--verbose` flag turns on karl's diagnostics on stderr: the full
-request/response dump (including headers, with sensitive values masked), the
-`=== METHOD URL ===` banner that generated commands print, and non-fatal
-warnings.
+YAML and JSON bodies are presented in the editor as YAML and converted back to
+the declared media type before sending. Bodies with any other media type (e.g.
+`application/xml`) are sent verbatim: the bytes saved in the editor (or piped
+in) are sent unchanged with the spec's `Content-Type`.
 
-## Output
-
-The `--output-format` flag (`-F` for short) determines the format karl uses for
-the response body it writes to stdout:
-
-| Value  | Behavior                                                                             |
-|--------|--------------------------------------------------------------------------------------|
-| `json` | the response body is written to stdout pretty-printed (two-space indent) so it can be piped into other tools |
-| `yaml` | the response body is written to stdout converted to YAML (the default)               |
-
-`--output-format json` and `--output-format yaml` are meant for pipelines,
-e.g. `karl --output-format json list-books | jq .`. Diagnostics on stderr are
-unaffected by the flag and remain controlled by `--verbose`.
-
-When stdout is a terminal, karl colorizes the JSON or YAML it writes:
-object keys are cyan, strings green, numbers yellow, booleans and `null`
-magenta, and comments faint. Color output is suppressed automatically when
-stdout is piped or redirected, so pipelines never see escape sequences; it can
-be forced off with the `NO_COLOR` environment variable and forced on with
-`CLICOLOR_FORCE`.
-
+```sh
+echo '{"title":"Dune","author":"Frank Herbert"}' | karl create-book --stdin
+```
 ## Environment variables
 
 | Variable          | Purpose                                                        |
@@ -374,8 +286,81 @@ karl completion fish > ~/.config/fish/completions/karl.fish
 Static completion scripts for bash, zsh, and fish also live in
 [`completions/`](./completions).
 
-## Other commands
+## How it works
 
-- `karl version`: print the version, commit, and build date
-- `karl --help`: usage summary and examples; this README is the full reference,
-  and `karl <command> --help` gives per-operation help
+Specs come from the APIs declared in the configuration file (see Configuration
+above): karl generates commands for the API selected by the `--api` flag, the
+name karl was invoked under, or the `KARL_API` environment variable,
+defaulting to the first declared API. Each API's `spec` is a filesystem path
+or an `http`/`https` URL.
+
+Both OpenAPI 3.x and Swagger 2.0 are supported. The spec is parsed and a cobra
+command tree is built from it: one subcommand per operation, named after the
+operation's `operationId` in kebab-case (falling back to method + path when
+there is none).
+
+```mermaid
+flowchart LR
+    subgraph selection["API selection"]
+        A["--api flag"] --> S
+        B["name karl was invoked under"] --> S
+        C["KARL_API env var"] --> S
+        D["first declared API<br/>(default)"] --> S
+    end
+    S["selected API's spec"] --> P{"path or URL?"}
+    P -- filesystem --> R[read spec file]
+    P -- "http(s)" --> F[fetch spec]
+    R & F --> X["parse spec<br/>(OpenAPI 3.x or Swagger 2.0)"]
+    X --> T["build cobra command tree:<br/>one subcommand per operation"]
+    T --> N["name from operationId<br/>in kebab-case"]
+    N -. "no operationId" .-> M["fall back to<br/>method + path"]
+```
+
+## Generated commands
+
+Each operation becomes a subcommand. The operation's parameters map onto the
+command line as follows:
+
+```mermaid
+flowchart LR
+    O["spec operation"] --> P["parameters"]
+    P -- path --> A["positional args,<br/>ordered by appearance"]
+    P -- query --> B["--q-{name} flag"]
+    P -- header --> C["--h-{name} flag"]
+    P -- cookie --> D["--c-{name} flag"]
+    B & C & D --> S["flag names lowercased and<br/>sanitized to [a-zA-Z0-9-]"]
+    B -- "type: array" --> R["repeatable flag:<br/>--q-tags a --q-tags b"]
+    R --> Q["sent as repeated query keys<br/>?tags=a&tags=b"]
+    A & S --> V{"client-side<br/>validation"}
+    V -- "passes, or --force" --> X[build the request]
+    V -- "fails" --> E["error listing all<br/>missing/invalid values"]
+```
+
+| Parameter location | Becomes        | Example                  |
+|-------------------|----------------|--------------------------|
+| path              | positional args, ordered by appearance | `karl get-pet {petId}` |
+| query             | `--q-{name}` flag | `karl get-pets --q-limit 10` |
+| header            | `--h-{name}` flag | `karl get-pets --h-accept application/json` |
+| cookie            | `--c-{name}` flag | `karl get-pets --c-session abc123` |
+
+Flag names are lowercased and sanitized to `[a-zA-Z0-9-]` (underscores become
+hyphens).
+
+A query parameter declared as `type: array` gets a repeatable flag: pass it
+once per value, and karl sends them as repeated query keys (`--q-tags a
+--q-tags b` → `?tags=a&tags=b`), the OpenAPI default for arrays without a
+`style`/`explode` override.
+
+### Parameter validation
+
+Before sending a request, karl checks the values you supplied against the
+constraints the spec declares:
+
+- **Required** query, header, and cookie parameters must be provided; missing
+  ones are reported together in a single error.
+- **enum**, **pattern**, and numeric **minimum/maximum** constraints are
+  enforced on positional path arguments and flag values alike.
+
+The global `--force` flag skips all client-side validation and sends the
+request exactly as given.
+
