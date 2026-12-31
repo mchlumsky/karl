@@ -13,7 +13,6 @@ appears.
 - [Configuration](#configuration)
 - [Multiple APIs](#multiple-apis)
 - [Base URL](#base-url)
-- [Output](#output)
 - [Environment variables](#environment-variables)
 - [Shell completion](#shell-completion)
 - [How it works](#how-it-works)
@@ -203,27 +202,6 @@ order of precedence:
 
 1. The `KARL_BASE_URL` environment variable
 2. The API's `baseURL` field in the configuration file (see above)
-
-## Output
-
-The `--output-format` flag (`-F` for short) determines the format karl uses for
-the response body it writes to stdout:
-
-| Value  | Behavior                                                                             |
-|--------|--------------------------------------------------------------------------------------|
-| `json` | the response body is written to stdout pretty-printed (two-space indent) so it can be piped into other tools |
-| `yaml` | the response body is written to stdout converted to YAML (the default)               |
-
-`--output-format json` and `--output-format yaml` are meant for pipelines,
-e.g. `karl --output-format json list-books | jq .`. Diagnostics on stderr are
-unaffected by the flag and remain controlled by `--verbose`.
-
-When stdout is a terminal, karl colorizes the JSON or YAML it writes:
-object keys are cyan, strings green, numbers yellow, booleans and `null`
-magenta, and comments faint. Color output is suppressed automatically when
-stdout is piped or redirected, so pipelines never see escape sequences; it can
-be forced off with the `NO_COLOR` environment variable and forced on with
-`CLICOLOR_FORCE`.
 
 ## Environment variables
 
