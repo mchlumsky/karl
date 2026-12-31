@@ -410,8 +410,3 @@ sending. Injected headers and editor-composed bodies are not part of a dry run,
 because those steps have side effects (running commands, opening an editor).
 `--dry-run` implies `--verbose` so the dump is always shown.
 
-### Identifying yourself
-
-karl identifies itself with `User-Agent: karl/<version>`; an explicit header
-flag wins over it.
-
