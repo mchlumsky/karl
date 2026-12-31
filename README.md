@@ -135,6 +135,21 @@ flowchart LR
 Each operation becomes a subcommand. The operation's parameters map onto the
 command line as follows:
 
+```mermaid
+flowchart LR
+    O["spec operation"] --> P["parameters"]
+    P -- path --> A["positional args,<br/>ordered by appearance"]
+    P -- query --> B["--q-{name} flag"]
+    P -- header --> C["--h-{name} flag"]
+    P -- cookie --> D["--c-{name} flag"]
+    B & C & D --> S["flag names lowercased and<br/>sanitized to [a-zA-Z0-9-]"]
+    B -- "type: array" --> R["repeatable flag:<br/>--q-tags a --q-tags b"]
+    R --> Q["sent as repeated query keys<br/>?tags=a&tags=b"]
+    A & S --> V{"client-side<br/>validation"}
+    V -- "passes, or --force" --> X[build the request]
+    V -- "fails" --> E["error listing all<br/>missing/invalid values"]
+```
+
 | Parameter location | Becomes        | Example                  |
 |-------------------|----------------|--------------------------|
 | path              | positional args, ordered by appearance | `karl get-pet {petId}` |
