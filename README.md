@@ -415,23 +415,3 @@ because those steps have side effects (running commands, opening an editor).
 karl identifies itself with `User-Agent: karl/<version>`; an explicit header
 flag wins over it.
 
-## TLS and proxies
-
-karl verifies TLS certificates against the system trust store and honors the
-standard proxy environment variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`).
-The global `--insecure` flag disables certificate verification for every
-request karl makes, including fetching remote specifications — useful for
-servers with self-signed or internal certificates. Proxy environment variables
-continue to apply when `--insecure` is set.
-
-## Verbose output
-
-By default karl writes only the response body to stdout. The one exception is a
-warning when a spec fails to load: it goes to stderr (never stdout, which may
-be piped), and karl skips that spec so `karl -h` and other invocations keep
-working.
-The `--verbose` flag turns on karl's diagnostics on stderr: the full
-request/response dump (including headers, with sensitive values masked), the
-`=== METHOD URL ===` banner that generated commands print, and non-fatal
-warnings.
-
