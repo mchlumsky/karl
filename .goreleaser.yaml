@@ -15,7 +15,7 @@ builds:
     env:
       - CGO_ENABLED=0
     ldflags:
-      - -s -w -X main.version={{.Version}} -X main.commit={{.Commit}} -X main.date={{.Date}}
+      - -s -w -X github.com/mchlumsky/karl/cmd.version={{.Version}} -X github.com/mchlumsky/karl/cmd.commit={{.Commit}} -X github.com/mchlumsky/karl/cmd.date={{.Date}}
     goos:
       - linux
       - darwin
