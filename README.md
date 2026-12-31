@@ -6,6 +6,22 @@ client library to maintain, and nothing to keep in sync with the API. Declare
 your APIs in the configuration file and one subcommand per API operation
 appears.
 
+## Contents
+
+- [Installation](#installation)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Multiple APIs](#multiple-apis)
+- [Base URL](#base-url)
+- [Injected headers and query parameters](#injected-headers-and-query-parameters)
+- [Output](#output)
+- [Environment variables](#environment-variables)
+- [Shell completion](#shell-completion)
+- [Other commands](#other-commands)
+- [How it works](#how-it-works)
+- [Generated commands](#generated-commands)
+- [Making requests](#making-requests)
+
 ## Installation
 
 ### Homebrew
