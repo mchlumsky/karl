@@ -135,6 +135,41 @@ apis:                   # optional list of APIs (see below)
   (a Go duration string such as `1h30m`, bounding how long a fetched remote
   spec stays cached; default 3600s), and an optional `inject` list.
 
+## Multiple APIs
+
+When the configuration declares `apis`, karl can generate the command tree for
+any of them. The API to use is resolved in this order:
+
+1. The `--api` flag: `karl --api petstore get-pets`
+2. The name karl was invoked under, when it matches a declared API name (see
+   below)
+3. The `KARL_API` environment variable
+4. With none of the above, the first entry in the `apis` list
+
+An `--api` value or `KARL_API` value that matches no declared API is an error.
+
+### Selecting an API by command name
+
+Because karl reads the name it was invoked under, you can symlink or hardlink it
+to the name of a declared API and have that API selected automatically:
+
+```sh
+ln -s "$(command -v karl)" ~/.local/bin/petstore-staging
+ln -s "$(command -v karl)" ~/.local/bin/petstore-prod
+
+petstore-staging list-pets   # same as: karl --api petstore-staging list-pets
+petstore-prod list-pets      # same as: karl --api petstore-prod list-pets
+```
+
+Symlinks and hardlinks behave identically; only the invoked name matters. If
+the name you invoked karl under does not match any declared API, karl falls back
+to its normal behavior (the resolution order above). An explicit `--api` flag
+always wins, regardless of the name of the link.
+
+This pairs especially well with per-environment credentials via `inject`: one
+link per environment, each pulling its token from a different credential
+helper, with nothing to remember at the command line.
+
 ## Base URL
 
 The base URL is taken from the spec (`servers` for OpenAPI 3.x,
@@ -296,41 +331,6 @@ The global `--insecure` flag disables certificate verification for every
 request karl makes, including fetching remote specifications — useful for
 servers with self-signed or internal certificates. Proxy environment variables
 continue to apply when `--insecure` is set.
-
-## Multiple APIs
-
-When the configuration declares `apis`, karl can generate the command tree for
-any of them. The API to use is resolved in this order:
-
-1. The `--api` flag: `karl --api petstore get-pets`
-2. The name karl was invoked under, when it matches a declared API name (see
-   below)
-3. The `KARL_API` environment variable
-4. With none of the above, the first entry in the `apis` list
-
-An `--api` value or `KARL_API` value that matches no declared API is an error.
-
-### Selecting an API by command name
-
-Because karl reads the name it was invoked under, you can symlink or hardlink it
-to the name of a declared API and have that API selected automatically:
-
-```sh
-ln -s "$(command -v karl)" ~/.local/bin/petstore-staging
-ln -s "$(command -v karl)" ~/.local/bin/petstore-prod
-
-petstore-staging list-pets   # same as: karl --api petstore-staging list-pets
-petstore-prod list-pets      # same as: karl --api petstore-prod list-pets
-```
-
-Symlinks and hardlinks behave identically; only the invoked name matters. If
-the name you invoked karl under does not match any declared API, karl falls back
-to its normal behavior (the resolution order above). An explicit `--api` flag
-always wins, regardless of the name of the link.
-
-This pairs especially well with per-environment credentials via `inject`: one
-link per environment, each pulling its token from a different credential
-helper, with nothing to remember at the command line.
 
 ## Injected headers and query parameters
 
