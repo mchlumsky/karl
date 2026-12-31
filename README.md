@@ -13,11 +13,11 @@ appears.
 - [Configuration](#configuration)
 - [Multiple APIs](#multiple-apis)
 - [Base URL](#base-url)
+- [Making requests](#making-requests)
 - [Environment variables](#environment-variables)
 - [Shell completion](#shell-completion)
 - [How it works](#how-it-works)
 - [Generated commands](#generated-commands)
-- [Making requests](#making-requests)
 
 ## Installation
 
@@ -203,6 +203,58 @@ order of precedence:
 1. The `KARL_BASE_URL` environment variable
 2. The API's `baseURL` field in the configuration file (see above)
 
+## Making requests
+
+How karl builds and sends a request depends on the method and the flags you
+passed:
+
+```mermaid
+flowchart TD
+    A[karl subcommand] --> B{"--dry-run?"}
+    B -- yes --> C["print method, URL, headers,<br/>query, cookies, path params<br/>to stderr and exit"]
+    B -- no --> D{"body needed?"}
+    D -- no --> G
+    D -- POST --> E["open $EDITOR pre-populated<br/>with an example body"]
+    D -- "PUT / PATCH" --> F["GET current resource,<br/>open it in $EDITOR"]
+    D -- "--stdin" --> H[read body from stdin]
+    E -- saved --> G
+    E -- "unsaved (e.g. :q!)" --> X[cancel, nothing sent]
+    F -- saved --> G
+    F -- "unsaved" --> X
+    F -- "GET failed" --> F2["editor pre-populated<br/>with a spec example, if any"]
+    F2 --> E
+    H --> G
+    G["convert body to the media type<br/>declared in the spec"] --> I[send the request]
+    I --> J{response}
+    J -- "2xx / 3xx" --> K[exit 0]
+    J -- "4xx / 5xx" --> L["exit non-zero, error includes<br/>the response body, truncated to 512 bytes"]
+```
+
+### Request bodies
+
+- **GET, HEAD, DELETE, OPTIONS, TRACE** take no body and are sent as-is.
+- **POST** opens `$EDITOR` (falling back to `vi`) pre-populated with an example
+  request body: the spec's declared example if present, otherwise one generated
+  from the body schema. Saving and exiting sends the file as the body; exiting
+  without saving (e.g. vim's `:q!`) cancels the operation.
+- **PUT** and **PATCH** first fetch the current representation with a GET
+  request and open it in `$EDITOR`. If the GET fails, the editor is
+  pre-populated with a spec example when one is declared. Unsaved exit cancels.
+- **`--stdin`** reads the body from standard input instead of the editor, for
+  POST, PUT, and PATCH. Piped bytes are interpreted as YAML (JSON counts) and
+  converted to the media type the spec declares (JSON if none is declared).
+  Empty stdin is an error, and `--stdin` is rejected on methods that take no
+  body.
+- **Non-standard methods** (e.g. WebDAV's `PROPFIND`) are printed as a dry run.
+
+YAML and JSON bodies are presented in the editor as YAML and converted back to
+the declared media type before sending. Bodies with any other media type (e.g.
+`application/xml`) are sent verbatim: the bytes saved in the editor (or piped
+in) are sent unchanged with the spec's `Content-Type`.
+
+```sh
+echo '{"title":"Dune","author":"Frank Herbert"}' | karl create-book --stdin
+```
 ## Environment variables
 
 | Variable          | Purpose                                                        |
@@ -312,55 +364,3 @@ constraints the spec declares:
 The global `--force` flag skips all client-side validation and sends the
 request exactly as given.
 
-## Making requests
-
-How karl builds and sends a request depends on the method and the flags you
-passed:
-
-```mermaid
-flowchart TD
-    A[karl subcommand] --> B{"--dry-run?"}
-    B -- yes --> C["print method, URL, headers,<br/>query, cookies, path params<br/>to stderr and exit"]
-    B -- no --> D{"body needed?"}
-    D -- no --> G
-    D -- POST --> E["open $EDITOR pre-populated<br/>with an example body"]
-    D -- "PUT / PATCH" --> F["GET current resource,<br/>open it in $EDITOR"]
-    D -- "--stdin" --> H[read body from stdin]
-    E -- saved --> G
-    E -- "unsaved (e.g. :q!)" --> X[cancel, nothing sent]
-    F -- saved --> G
-    F -- "unsaved" --> X
-    F -- "GET failed" --> F2["editor pre-populated<br/>with a spec example, if any"]
-    F2 --> E
-    H --> G
-    G["convert body to the media type<br/>declared in the spec"] --> I[send the request]
-    I --> J{response}
-    J -- "2xx / 3xx" --> K[exit 0]
-    J -- "4xx / 5xx" --> L["exit non-zero, error includes<br/>the response body, truncated to 512 bytes"]
-```
-
-### Request bodies
-
-- **GET, HEAD, DELETE, OPTIONS, TRACE** take no body and are sent as-is.
-- **POST** opens `$EDITOR` (falling back to `vi`) pre-populated with an example
-  request body: the spec's declared example if present, otherwise one generated
-  from the body schema. Saving and exiting sends the file as the body; exiting
-  without saving (e.g. vim's `:q!`) cancels the operation.
-- **PUT** and **PATCH** first fetch the current representation with a GET
-  request and open it in `$EDITOR`. If the GET fails, the editor is
-  pre-populated with a spec example when one is declared. Unsaved exit cancels.
-- **`--stdin`** reads the body from standard input instead of the editor, for
-  POST, PUT, and PATCH. Piped bytes are interpreted as YAML (JSON counts) and
-  converted to the media type the spec declares (JSON if none is declared).
-  Empty stdin is an error, and `--stdin` is rejected on methods that take no
-  body.
-- **Non-standard methods** (e.g. WebDAV's `PROPFIND`) are printed as a dry run.
-
-YAML and JSON bodies are presented in the editor as YAML and converted back to
-the declared media type before sending. Bodies with any other media type (e.g.
-`application/xml`) are sent verbatim: the bytes saved in the editor (or piped
-in) are sent unchanged with the spec's `Content-Type`.
-
-```sh
-echo '{"title":"Dune","author":"Frank Herbert"}' | karl create-book --stdin
-```
