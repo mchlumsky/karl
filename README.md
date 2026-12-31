@@ -148,45 +148,69 @@ request exactly as given.
 
 ## Making requests
 
-- **GET, HEAD, DELETE, OPTIONS, TRACE** are executed as real HTTP requests.
-- **POST** operations with a request body open `$EDITOR` (falling back to `vi`)
-  pre-populated with an example request body (the spec's declared example if
-  present, otherwise one generated from the body schema). Saving and exiting
-  sends the edited file as the request body; exiting without saving (e.g. vim's
-  `:q!`) cancels the operation and no request is sent.
-- **PUT** and **PATCH** first fetch the current representation of the resource
-  with a GET request, open it in `$EDITOR`, and send the saved file as the body.
-  Exiting without saving cancels the operation. If the GET fails, the editor is
-  pre-populated with an example body generated from the spec when one is
-  declared.
-- The global `--stdin` flag reads the request body from standard input instead
-  of opening the editor, for POST, PUT, and PATCH operations. The piped bytes
-  are interpreted as YAML (JSON counts) and converted to the media type the
-  spec declares; when the spec declares none, the body is sent as JSON. Empty
-  stdin is an error, and `--stdin` is rejected on methods that take no body.
-- Operations with non-standard methods (e.g. WebDAV's `PROPFIND`) are printed as
-  a dry run.
+How karl builds and sends a request depends on the method and the flags you
+passed:
 
-The `--dry-run` flag prints the request karl would send — method, URL,
-headers, query parameters, cookies, path parameters — to stderr and exits
-without sending. Injected headers and editor-composed bodies are not part of a
-dry run, because those steps have side effects (running commands, opening an
-editor). `--dry-run` implies `--verbose` so the dump is always shown.
+```mermaid
+flowchart TD
+    A[karl subcommand] --> B{"--dry-run?"}
+    B -- yes --> C["print method, URL, headers,<br/>query, cookies, path params<br/>to stderr and exit"]
+    B -- no --> D{"body needed?"}
+    D -- no --> G
+    D -- POST --> E["open $EDITOR pre-populated<br/>with an example body"]
+    D -- "PUT / PATCH" --> F["GET current resource,<br/>open it in $EDITOR"]
+    D -- "--stdin" --> H[read body from stdin]
+    E -- saved --> G
+    E -- "unsaved (e.g. :q!)" --> X[cancel, nothing sent]
+    F -- saved --> G
+    F -- "unsaved" --> X
+    F -- "GET failed" --> F2["editor pre-populated<br/>with a spec example, if any"]
+    F2 --> E
+    H --> G
+    G["convert body to the media type<br/>declared in the spec"] --> I[send the request]
+    I --> J{response}
+    J -- "2xx / 3xx" --> K[exit 0]
+    J -- "4xx / 5xx" --> L["exit non-zero, error includes<br/>the response body, truncated to 512 bytes"]
+```
 
-When the server responds with a 4xx or 5xx status, karl exits non-zero and the
-error includes the response body (truncated to 512 bytes), so the API's own
-error message reaches you. karl identifies itself with
-`User-Agent: karl/<version>`; an explicit header flag wins over it.
+### Request bodies
 
-YAML and JSON request bodies are presented in the editor as YAML and converted
-back to the media type the spec declares before sending. Bodies with any other
-media type (e.g. `application/xml`) are presented and sent verbatim: the bytes
-saved in the editor are sent unchanged with the spec's `Content-Type`. The same
-conversion applies to a body piped in with `--stdin`.
+- **GET, HEAD, DELETE, OPTIONS, TRACE** take no body and are sent as-is.
+- **POST** opens `$EDITOR` (falling back to `vi`) pre-populated with an example
+  request body: the spec's declared example if present, otherwise one generated
+  from the body schema. Saving and exiting sends the file as the body; exiting
+  without saving (e.g. vim's `:q!`) cancels the operation.
+- **PUT** and **PATCH** first fetch the current representation with a GET
+  request and open it in `$EDITOR`. If the GET fails, the editor is
+  pre-populated with a spec example when one is declared. Unsaved exit cancels.
+- **`--stdin`** reads the body from standard input instead of the editor, for
+  POST, PUT, and PATCH. Piped bytes are interpreted as YAML (JSON counts) and
+  converted to the media type the spec declares (JSON if none is declared).
+  Empty stdin is an error, and `--stdin` is rejected on methods that take no
+  body.
+- **Non-standard methods** (e.g. WebDAV's `PROPFIND`) are printed as a dry run.
+
+YAML and JSON bodies are presented in the editor as YAML and converted back to
+the declared media type before sending. Bodies with any other media type (e.g.
+`application/xml`) are sent verbatim: the bytes saved in the editor (or piped
+in) are sent unchanged with the spec's `Content-Type`.
 
 ```sh
 echo '{"title":"Dune","author":"Frank Herbert"}' | karl create-book --stdin
 ```
+
+### Previewing without sending
+
+The `--dry-run` flag prints the request karl would send — method, URL, headers,
+query parameters, cookies, path parameters — to stderr and exits without
+sending. Injected headers and editor-composed bodies are not part of a dry run,
+because those steps have side effects (running commands, opening an editor).
+`--dry-run` implies `--verbose` so the dump is always shown.
+
+### Identifying yourself
+
+karl identifies itself with `User-Agent: karl/<version>`; an explicit header
+flag wins over it.
 
 ## Base URL
 
