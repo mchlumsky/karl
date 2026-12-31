@@ -100,10 +100,45 @@ karl --api pokeapi pokemon_list
 See [Configuration](#configuration) for optional fields such as `baseURL`,
 `cacheTTL`, and `inject`.
 
+## Configuration
+
+The configuration file is discovered in this order:
+
+1. The file named by the `KARL_CONFIG` environment variable (when set)
+2. The project-local `./karl.yaml`
+3. The user-global `$XDG_CONFIG_HOME/karl/config.yaml` (defaults to
+   `~/.config/karl/config.yaml`)
+
+The configuration must declare `apiVersion` (`karl/v1alpha1`) and `kind`
+(`Config`). Unknown fields are rejected:
+
+```yaml
+apiVersion: karl/v1alpha1
+kind: Config
+httpTimeout: 30s        # timeout for HTTP client operations (optional, default 30s)
+apis:                   # optional list of APIs (see below)
+  - name: petstore
+    spec: ./openapi.yaml
+    baseURL: https://api.example.com/v1
+    cacheTTL: 1h         # how long a fetched remote spec stays cached (optional, default 3600s)
+    inject:
+      - command: aws secretsmanager get-secret-value --secret-id prod --query SecretString --output text
+        into: header
+        name: Authorization
+        sensitive: true
+```
+
+- `httpTimeout` bounds how long a single HTTP request may take (default 30s).
+- Each `apis` entry declares one API: a `name`, a `spec` (a filesystem path,
+  or an `http`/`https` URL; relative paths resolve against the directory of the
+  configuration file), an optional `baseURL` override, an optional `cacheTTL`
+  (a Go duration string such as `1h30m`, bounding how long a fetched remote
+  spec stays cached; default 3600s), and an optional `inject` list.
+
 ## How it works
 
 Specs come from the APIs declared in the configuration file (see Configuration
-below): karl generates commands for the API selected by the `--api` flag, the
+above): karl generates commands for the API selected by the `--api` flag, the
 name karl was invoked under, or the `KARL_API` environment variable,
 defaulting to the first declared API. Each API's `spec` is a filesystem path
 or an `http`/`https` URL.
@@ -251,7 +286,7 @@ The base URL is taken from the spec (`servers` for OpenAPI 3.x,
 order of precedence:
 
 1. The `KARL_BASE_URL` environment variable
-2. The API's `baseURL` field in the configuration file (see below)
+2. The API's `baseURL` field in the configuration file (see above)
 
 ## TLS and proxies
 
@@ -261,41 +296,6 @@ The global `--insecure` flag disables certificate verification for every
 request karl makes, including fetching remote specifications — useful for
 servers with self-signed or internal certificates. Proxy environment variables
 continue to apply when `--insecure` is set.
-
-## Configuration
-
-The configuration file is discovered in this order:
-
-1. The file named by the `KARL_CONFIG` environment variable (when set)
-2. The project-local `./karl.yaml`
-3. The user-global `$XDG_CONFIG_HOME/karl/config.yaml` (defaults to
-   `~/.config/karl/config.yaml`)
-
-The configuration must declare `apiVersion` (`karl/v1alpha1`) and `kind`
-(`Config`). Unknown fields are rejected:
-
-```yaml
-apiVersion: karl/v1alpha1
-kind: Config
-httpTimeout: 30s        # timeout for HTTP client operations (optional, default 30s)
-apis:                   # optional list of APIs (see below)
-  - name: petstore
-    spec: ./openapi.yaml
-    baseURL: https://api.example.com/v1
-    cacheTTL: 1h         # how long a fetched remote spec stays cached (optional, default 3600s)
-    inject:
-      - command: aws secretsmanager get-secret-value --secret-id prod --query SecretString --output text
-        into: header
-        name: Authorization
-        sensitive: true
-```
-
-- `httpTimeout` bounds how long a single HTTP request may take (default 30s).
-- Each `apis` entry declares one API: a `name`, a `spec` (a filesystem path,
-  or an `http`/`https` URL; relative paths resolve against the directory of the
-  configuration file), an optional `baseURL` override, an optional `cacheTTL`
-  (a Go duration string such as `1h30m`, bounding how long a fetched remote
-  spec stays cached; default 3600s), and an optional `inject` list.
 
 ## Multiple APIs
 
