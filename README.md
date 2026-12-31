@@ -402,11 +402,3 @@ in) are sent unchanged with the spec's `Content-Type`.
 echo '{"title":"Dune","author":"Frank Herbert"}' | karl create-book --stdin
 ```
 
-### Previewing without sending
-
-The `--dry-run` flag prints the request karl would send — method, URL, headers,
-query parameters, cookies, path parameters — to stderr and exits without
-sending. Injected headers and editor-composed bodies are not part of a dry run,
-because those steps have side effects (running commands, opening an editor).
-`--dry-run` implies `--verbose` so the dump is always shown.
-
