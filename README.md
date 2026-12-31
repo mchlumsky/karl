@@ -17,7 +17,6 @@ appears.
 - [Output](#output)
 - [Environment variables](#environment-variables)
 - [Shell completion](#shell-completion)
-- [Other commands](#other-commands)
 - [How it works](#how-it-works)
 - [Generated commands](#generated-commands)
 - [Making requests](#making-requests)
@@ -281,12 +280,6 @@ karl completion fish > ~/.config/fish/completions/karl.fish
 
 Static completion scripts for bash, zsh, and fish also live in
 [`completions/`](./completions).
-
-## Other commands
-
-- `karl version`: print the version, commit, and build date
-- `karl --help`: usage summary and examples; this README is the full reference,
-  and `karl <command> --help` gives per-operation help
 
 ## How it works
 
