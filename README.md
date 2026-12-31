@@ -113,6 +113,23 @@ command tree is built from it: one subcommand per operation, named after the
 operation's `operationId` in kebab-case (falling back to method + path when
 there is none).
 
+```mermaid
+flowchart LR
+    subgraph selection["API selection"]
+        A["--api flag"] --> S
+        B["name karl was invoked under"] --> S
+        C["KARL_API env var"] --> S
+        D["first declared API<br/>(default)"] --> S
+    end
+    S["selected API's spec"] --> P{"path or URL?"}
+    P -- filesystem --> R[read spec file]
+    P -- "http(s)" --> F[fetch spec]
+    R & F --> X["parse spec\n(OpenAPI 3.x or Swagger 2.0)"]
+    X --> T["build cobra command tree:\none subcommand per operation"]
+    T --> N["name from operationId\nin kebab-case"]
+    N -. "no operationId" .-> M["fall back to\nmethod + path"]
+```
+
 ## Generated commands
 
 Each operation becomes a subcommand. The operation's parameters map onto the
