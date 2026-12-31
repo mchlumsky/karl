@@ -179,6 +179,98 @@ order of precedence:
 1. The `KARL_BASE_URL` environment variable
 2. The API's `baseURL` field in the configuration file (see above)
 
+## Injected headers and query parameters
+
+An API's `inject` list declares rules naming a command whose output becomes the
+value of a request header or query parameter (e.g. a bearer token fetched from
+a credential helper):
+
+```yaml
+apis:
+  - name: petstore
+    spec: ./openapi.yaml
+    inject:
+      - command: echo "Bearer $(gh auth token)"
+        into: header
+        name: Authorization
+        sensitive: true
+```
+
+- `into` names the part of the request the command output is injected into. It defaults to `header`; `header` and `query` are supported (`path` is recognized but rejected).
+- A `command` declared as a YAML string runs through the shell (`sh -c`); a
+  command declared as a list of arguments runs without a shell.
+- `sensitive: true` masks the header's value in karl's diagnostic output (e.g.
+  `--verbose` request logs).
+- Explicit `--h-*` flags take precedence over injected header values, and
+  explicit `--q-*` flags take precedence over injected query values.
+- Commands time out after 30 seconds.
+- When an API's `spec` is an `http`/`https` URL, karl fetches the
+  specification over HTTP, applying the API's `inject` rules as request
+  headers on that fetch, and caches the response under the XDG cache
+  directory (`$XDG_CACHE_HOME/karl`, defaulting to `~/.cache/karl`) for the
+  API's `cacheTTL` (default 3600 seconds); while the cached entry is fresh,
+  no fetch occurs. When the entry goes stale, karl revalidates it with the
+  stored `ETag`/`Last-Modified` validators (`If-None-Match`/
+  `If-Modified-Since`); a `304 Not Modified` response reuses the cached copy
+  without transferring the body again.
+
+## Output
+
+The `--output-format` flag (`-F` for short) determines the format karl uses for
+the response body it writes to stdout:
+
+| Value  | Behavior                                                                             |
+|--------|--------------------------------------------------------------------------------------|
+| `json` | the response body is written to stdout pretty-printed (two-space indent) so it can be piped into other tools |
+| `yaml` | the response body is written to stdout converted to YAML (the default)               |
+
+`--output-format json` and `--output-format yaml` are meant for pipelines,
+e.g. `karl --output-format json list-books | jq .`. Diagnostics on stderr are
+unaffected by the flag and remain controlled by `--verbose`.
+
+When stdout is a terminal, karl colorizes the JSON or YAML it writes:
+object keys are cyan, strings green, numbers yellow, booleans and `null`
+magenta, and comments faint. Color output is suppressed automatically when
+stdout is piped or redirected, so pipelines never see escape sequences; it can
+be forced off with the `NO_COLOR` environment variable and forced on with
+`CLICOLOR_FORCE`.
+
+## Environment variables
+
+| Variable          | Purpose                                                        |
+|-------------------|----------------------------------------------------------------|
+| `KARL_CONFIG`     | path to the configuration file to use                          |
+| `KARL_API`        | name of the API to generate commands from                      |
+| `KARL_BASE_URL`   | overrides the base URL derived from the spec and the config     |
+| `EDITOR`          | editor used to compose request bodies (falls back to `vi`)      |
+| `NO_COLOR`        | when set to a non-empty value, disables colorized output         |
+| `CLICOLOR_FORCE`  | when set to a non-empty value, forces colorized output even when piped |
+| `XDG_CONFIG_HOME` | locates the user-global configuration directory                 |
+| `XDG_CACHE_HOME`  | locates the user cache directory (cached remote specs)          |
+| `HTTP_PROXY`       | proxy used for `http://` requests (standard Go variable)         |
+| `HTTPS_PROXY`      | proxy used for `https://` requests (standard Go variable)         |
+| `NO_PROXY`         | comma-separated hosts that bypass the proxy                       |
+
+## Shell completion
+
+karl provides shell completion for subcommands, flags, and flag values (`--api`
+is completed from the configuration, and `--output-format` from the supported
+format names):
+
+```sh
+karl completion bash > /etc/bash_completion.d/karl
+karl completion zsh > "${fpath[1]}/_karl"
+karl completion fish > ~/.config/fish/completions/karl.fish
+```
+
+Static completion scripts for bash, zsh, and fish also live in
+[`completions/`](./completions).
+
+## Other commands
+
+- `karl version`: print the version, commit, and build date
+- `karl --help`: usage summary and examples; this README is the full reference,
+  and `karl <command> --help` gives per-operation help
 ## How it works
 
 Specs come from the APIs declared in the configuration file (see Configuration
@@ -332,41 +424,6 @@ request karl makes, including fetching remote specifications — useful for
 servers with self-signed or internal certificates. Proxy environment variables
 continue to apply when `--insecure` is set.
 
-## Injected headers and query parameters
-
-An API's `inject` list declares rules naming a command whose output becomes the
-value of a request header or query parameter (e.g. a bearer token fetched from
-a credential helper):
-
-```yaml
-apis:
-  - name: petstore
-    spec: ./openapi.yaml
-    inject:
-      - command: echo "Bearer $(gh auth token)"
-        into: header
-        name: Authorization
-        sensitive: true
-```
-
-- `into` names the part of the request the command output is injected into. It defaults to `header`; `header` and `query` are supported (`path` is recognized but rejected).
-- A `command` declared as a YAML string runs through the shell (`sh -c`); a
-  command declared as a list of arguments runs without a shell.
-- `sensitive: true` masks the header's value in karl's diagnostic output (e.g.
-  `--verbose` request logs).
-- Explicit `--h-*` flags take precedence over injected header values, and
-  explicit `--q-*` flags take precedence over injected query values.
-- Commands time out after 30 seconds.
-- When an API's `spec` is an `http`/`https` URL, karl fetches the
-  specification over HTTP, applying the API's `inject` rules as request
-  headers on that fetch, and caches the response under the XDG cache
-  directory (`$XDG_CACHE_HOME/karl`, defaulting to `~/.cache/karl`) for the
-  API's `cacheTTL` (default 3600 seconds); while the cached entry is fresh,
-  no fetch occurs. When the entry goes stale, karl revalidates it with the
-  stored `ETag`/`Last-Modified` validators (`If-None-Match`/
-  `If-Modified-Since`); a `304 Not Modified` response reuses the cached copy
-  without transferring the body again.
-
 ## Verbose output
 
 By default karl writes only the response body to stdout. The one exception is a
@@ -378,60 +435,3 @@ request/response dump (including headers, with sensitive values masked), the
 `=== METHOD URL ===` banner that generated commands print, and non-fatal
 warnings.
 
-## Output
-
-The `--output-format` flag (`-F` for short) determines the format karl uses for
-the response body it writes to stdout:
-
-| Value  | Behavior                                                                             |
-|--------|--------------------------------------------------------------------------------------|
-| `json` | the response body is written to stdout pretty-printed (two-space indent) so it can be piped into other tools |
-| `yaml` | the response body is written to stdout converted to YAML (the default)               |
-
-`--output-format json` and `--output-format yaml` are meant for pipelines,
-e.g. `karl --output-format json list-books | jq .`. Diagnostics on stderr are
-unaffected by the flag and remain controlled by `--verbose`.
-
-When stdout is a terminal, karl colorizes the JSON or YAML it writes:
-object keys are cyan, strings green, numbers yellow, booleans and `null`
-magenta, and comments faint. Color output is suppressed automatically when
-stdout is piped or redirected, so pipelines never see escape sequences; it can
-be forced off with the `NO_COLOR` environment variable and forced on with
-`CLICOLOR_FORCE`.
-
-## Environment variables
-
-| Variable          | Purpose                                                        |
-|-------------------|----------------------------------------------------------------|
-| `KARL_CONFIG`     | path to the configuration file to use                          |
-| `KARL_API`        | name of the API to generate commands from                      |
-| `KARL_BASE_URL`   | overrides the base URL derived from the spec and the config     |
-| `EDITOR`          | editor used to compose request bodies (falls back to `vi`)      |
-| `NO_COLOR`        | when set to a non-empty value, disables colorized output         |
-| `CLICOLOR_FORCE`  | when set to a non-empty value, forces colorized output even when piped |
-| `XDG_CONFIG_HOME` | locates the user-global configuration directory                 |
-| `XDG_CACHE_HOME`  | locates the user cache directory (cached remote specs)          |
-| `HTTP_PROXY`       | proxy used for `http://` requests (standard Go variable)         |
-| `HTTPS_PROXY`      | proxy used for `https://` requests (standard Go variable)         |
-| `NO_PROXY`         | comma-separated hosts that bypass the proxy                       |
-
-## Shell completion
-
-karl provides shell completion for subcommands, flags, and flag values (`--api`
-is completed from the configuration, and `--output-format` from the supported
-format names):
-
-```sh
-karl completion bash > /etc/bash_completion.d/karl
-karl completion zsh > "${fpath[1]}/_karl"
-karl completion fish > ~/.config/fish/completions/karl.fish
-```
-
-Static completion scripts for bash, zsh, and fish also live in
-[`completions/`](./completions).
-
-## Other commands
-
-- `karl version`: print the version, commit, and build date
-- `karl --help`: usage summary and examples; this README is the full reference,
-  and `karl <command> --help` gives per-operation help
