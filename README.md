@@ -271,6 +271,7 @@ Static completion scripts for bash, zsh, and fish also live in
 - `karl version`: print the version, commit, and build date
 - `karl --help`: usage summary and examples; this README is the full reference,
   and `karl <command> --help` gives per-operation help
+
 ## How it works
 
 Specs come from the APIs declared in the configuration file (see Configuration
@@ -295,10 +296,10 @@ flowchart LR
     S["selected API's spec"] --> P{"path or URL?"}
     P -- filesystem --> R[read spec file]
     P -- "http(s)" --> F[fetch spec]
-    R & F --> X["parse spec\n(OpenAPI 3.x or Swagger 2.0)"]
-    X --> T["build cobra command tree:\none subcommand per operation"]
-    T --> N["name from operationId\nin kebab-case"]
-    N -. "no operationId" .-> M["fall back to\nmethod + path"]
+    R & F --> X["parse spec<br/>(OpenAPI 3.x or Swagger 2.0)"]
+    X --> T["build cobra command tree:<br/>one subcommand per operation"]
+    T --> N["name from operationId<br/>in kebab-case"]
+    N -. "no operationId" .-> M["fall back to<br/>method + path"]
 ```
 
 ## Generated commands
@@ -401,4 +402,3 @@ in) are sent unchanged with the spec's `Content-Type`.
 ```sh
 echo '{"title":"Dune","author":"Frank Herbert"}' | karl create-book --stdin
 ```
-
