@@ -828,3 +828,97 @@ func TestLoadFileAcceptsExplicitPath(t *testing.T) {
 		t.Errorf("HTTPTimeout = %v, want 90s", cfg.HTTPTimeout)
 	}
 }
+
+func TestLoadCommandTemplates(t *testing.T) {
+	spec := "openapi: 3.0.0\ninfo:\n  title: t\n"
+
+	t.Run("commandTemplate and commands load", func(t *testing.T) {
+		dir := isolate(t)
+		writeFile(t, filepath.Join(dir, "openapi.yaml"), spec)
+		writeFile(t, filepath.Join(dir, ProjectConfigFile), "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    commandTemplate: \"{{ kebab .OperationID }}\"\n    commands:\n      - operationId: getPetById\n        template: \"pet-get\"\n")
+
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(cfg.APIs) != 1 {
+			t.Fatalf("APIs = %+v, want one entry", cfg.APIs)
+		}
+		if got := cfg.APIs[0].CommandTemplate; got != "{{ kebab .OperationID }}" {
+			t.Errorf("CommandTemplate = %q, want %q", got, "{{ kebab .OperationID }}")
+		}
+		overrides := cfg.APIs[0].CommandOverrideMap()
+		if got := overrides["getPetById"]; got != "pet-get" {
+			t.Errorf("CommandOverrideMap()[getPetById] = %q, want %q", got, "pet-get")
+		}
+	})
+
+	t.Run("no templates is valid", func(t *testing.T) {
+		dir := isolate(t)
+		writeFile(t, filepath.Join(dir, "openapi.yaml"), spec)
+		writeFile(t, filepath.Join(dir, ProjectConfigFile), "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n")
+
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if cfg.APIs[0].CommandTemplate != "" || len(cfg.APIs[0].Commands) != 0 {
+			t.Errorf("expected no templates, got %+v", cfg.APIs[0])
+		}
+	})
+
+	t.Run("invalid commandTemplate is rejected", func(t *testing.T) {
+		dir := isolate(t)
+		writeFile(t, filepath.Join(dir, "openapi.yaml"), spec)
+		writeFile(t, filepath.Join(dir, ProjectConfigFile), "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    commandTemplate: \"{{ .OperationID\"\n")
+
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "invalid commandTemplate") {
+			t.Fatalf("Load() = %v, want an invalid commandTemplate error", err)
+		}
+	})
+
+	t.Run("whitespace-only commandTemplate is rejected", func(t *testing.T) {
+		dir := isolate(t)
+		writeFile(t, filepath.Join(dir, "openapi.yaml"), spec)
+		writeFile(t, filepath.Join(dir, ProjectConfigFile), "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    commandTemplate: \"   \"\n")
+
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "empty or whitespace-only") {
+			t.Fatalf("Load() = %v, want an empty-or-whitespace-only error", err)
+		}
+	})
+
+	t.Run("override missing operationId is rejected", func(t *testing.T) {
+		dir := isolate(t)
+		writeFile(t, filepath.Join(dir, "openapi.yaml"), spec)
+		writeFile(t, filepath.Join(dir, ProjectConfigFile), "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    commands:\n      - template: \"pet-get\"\n")
+
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "missing operationId") {
+			t.Fatalf("Load() = %v, want a missing-operationId error", err)
+		}
+	})
+
+	t.Run("override missing template is rejected", func(t *testing.T) {
+		dir := isolate(t)
+		writeFile(t, filepath.Join(dir, "openapi.yaml"), spec)
+		writeFile(t, filepath.Join(dir, ProjectConfigFile), "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    commands:\n      - operationId: getPetById\n")
+
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "missing template") {
+			t.Fatalf("Load() = %v, want a missing-template error", err)
+		}
+	})
+
+	t.Run("override with invalid template is rejected", func(t *testing.T) {
+		dir := isolate(t)
+		writeFile(t, filepath.Join(dir, "openapi.yaml"), spec)
+		writeFile(t, filepath.Join(dir, ProjectConfigFile), "apiVersion: karl/v1alpha1\nkind: Config\napis:\n  - name: petstore\n    spec: ./openapi.yaml\n    commands:\n      - operationId: getPetById\n        template: \"pet-get{{\"\n")
+
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "invalid template") {
+			t.Fatalf("Load() = %v, want an invalid-template error", err)
+		}
+	})
+}

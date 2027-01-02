@@ -19,6 +19,7 @@ import (
 	"github.com/mchlumsky/karl/internal/httpclient"
 	"github.com/mchlumsky/karl/internal/inject"
 	"github.com/mchlumsky/karl/internal/logging"
+	"github.com/mchlumsky/karl/internal/nametpl"
 	"github.com/mchlumsky/karl/internal/spec"
 	"github.com/mchlumsky/karl/internal/validate"
 )
@@ -34,6 +35,16 @@ type Options struct {
 	// request header (e.g. a bearer token). Explicit --h-* flags take
 	// precedence over injected header values.
 	Inject []config.InjectRule
+	// APIName is the name the selected API is declared under in the
+	// configuration. It is available to command name templates as .APIName.
+	APIName string
+	// CommandTemplate is the Go template rendered as the command name of
+	// every operation of the selected API (see karl/internal/nametpl). When
+	// empty, names are derived from the operationId as before.
+	CommandTemplate string
+	// CommandOverrides maps an operationId to a command name template that
+	// wins over CommandTemplate for the matching operation.
+	CommandOverrides map[string]string
 }
 
 // CreateCommands builds a cobra.Command for each operation in the spec.
@@ -42,7 +53,10 @@ func CreateCommands(doc spec.SpecDoc, opts Options) ([]*cobra.Command, error) {
 	seenCmdNames := make(map[string]bool)
 
 	for _, pi := range doc.PathItems() {
-		cmdName := commandName(pi)
+		cmdName, err := resolveCommandName(opts, pi)
+		if err != nil {
+			return nil, err
+		}
 		if cmdName == "" {
 			continue
 		}
@@ -607,6 +621,76 @@ func formatPathPlaceholders(pathParams []spec.Param) string {
 	return strings.Join(parts, " ")
 }
 
+// resolveCommandName returns the command name for an operation. When a command
+// name template is declared — the API's CommandTemplate, overridden per
+// operation by a CommandOverrides entry matching the operationId — the name is
+// the rendered template; otherwise the built-in default naming applies
+// (commandName). A rendered name must be a single token: an empty or
+// whitespace-containing result is an error, because cobra takes the first
+// whitespace-delimited word of Use as the command name.
+func resolveCommandName(opts Options, pi spec.PathItem) (string, error) {
+	tmplText := opts.CommandTemplate
+	if t, ok := opts.CommandOverrides[pi.Operation.OperationID]; ok {
+		tmplText = t
+	}
+	if tmplText == "" {
+		return commandName(pi), nil
+	}
+
+	tmpl, err := nametpl.Parse(tmplText)
+	if err != nil {
+		return "", fmt.Errorf("invalid command name template for operation %q: %w", operationDesc(pi), err)
+	}
+	rendered, err := nametpl.Render(tmpl, templateData(opts.APIName, pi))
+	if err != nil {
+		return "", fmt.Errorf("command name template for operation %q: %w", operationDesc(pi), err)
+	}
+	switch {
+	case strings.ContainsAny(rendered, " \t\r\n"):
+		return "", fmt.Errorf("command name template for operation %q rendered %q, which contains whitespace; command names must be a single token", operationDesc(pi), rendered)
+	case strings.TrimSpace(rendered) == "":
+		return "", fmt.Errorf("command name template for operation %q rendered an empty name", operationDesc(pi))
+	}
+	return rendered, nil
+}
+
+// operationDesc describes an operation for error messages: its operationId when
+// declared, otherwise "METHOD /path".
+func operationDesc(pi spec.PathItem) string {
+	if pi.Operation.OperationID != "" {
+		return pi.Operation.OperationID
+	}
+	return pi.Method + " " + pi.Path
+}
+
+// templateData builds the template data for an operation: build-time metadata
+// only (see karl/internal/nametpl).
+func templateData(apiName string, pi spec.PathItem) nametpl.Data {
+	data := nametpl.Data{
+		APIName:      apiName,
+		OperationID:  pi.Operation.OperationID,
+		Method:       strings.ToUpper(pi.Method),
+		Path:         pi.Path,
+		Tags:         pi.Operation.Tags,
+		QueryParams:  paramNames(pi.Parameters["query"]),
+		HeaderParams: paramNames(pi.Parameters["header"]),
+		CookieParams: paramNames(pi.Parameters["cookie"]),
+	}
+	if pp, ok := pi.Parameters["path"]; ok {
+		data.PathParams = paramNames(spec.PathParamOrder(pi.Path, pp))
+	}
+	return data
+}
+
+// paramNames lists the names of params, in order.
+func paramNames(params []spec.Param) []string {
+	names := make([]string, len(params))
+	for i, p := range params {
+		names[i] = p.Name
+	}
+	return names
+}
+
 // commandName determines the command name for an operation.
 func commandName(pi spec.PathItem) string {
 	// Priority 1: use operationId (converted to kebab-case). Some specs use
@@ -629,48 +713,10 @@ func commandName(pi spec.PathItem) string {
 	return fmt.Sprintf("%s-%s", strings.ToLower(pi.Method), strings.ToLower(pathPart))
 }
 
-// toKebabCase converts a camelCase or PascalCase string to kebab-case,
-// properly handling consecutive capital letters as a single word (e.g., "petID" → "pet-id").
+// toKebabCase converts a camelCase or PascalCase string to kebab-case
+// (see nametpl.ToKebabCase).
 func toKebabCase(s string) string {
-	var result strings.Builder
-	runes := []rune(s)
-
-	for i, r := range runes {
-		if r >= 'A' && r <= 'Z' {
-			lowercased := r + ('a' - 'A')
-
-			// Prepend dash if: (1) first char or (2) preceded by lowercase or (3) followed by lowercase but prev was uppercase
-			addDash := false
-			if i == 0 {
-				// First char is uppercase → just lowercase it, no leading dash
-				result.WriteRune(lowercased)
-				continue
-			}
-			prev := runes[i-1]
-			if i+1 < len(runes) {
-				next := runes[i+1]
-				if prev >= 'a' && prev <= 'z' {
-					// lowercase → UPPERCASE transition: "getUserProfile" → "get-UserProfile..."
-					addDash = true
-				} else if prev >= 'A' && prev <= 'Z' && next >= 'a' && next <= 'z' {
-					// UPPERCASE → uppercase → lowercase: "petID" → the last 'D' before 'i' needs a dash
-					addDash = true
-				}
-			} else if prev >= 'a' && prev <= 'z' {
-				// last char: lowercase → uppercase = transition
-				addDash = true
-			}
-
-			if addDash {
-				result.WriteRune('-')
-			}
-			result.WriteRune(lowercased)
-		} else {
-			result.WriteRune(r)
-		}
-	}
-
-	return result.String()
+	return nametpl.ToKebabCase(s)
 }
 
 // sanitizeFlagName ensures a parameter name is safe for use as a flag name.

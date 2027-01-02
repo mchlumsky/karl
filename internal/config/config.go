@@ -9,6 +9,7 @@
 //	  - name: petstore
 //	    spec: ./swagger.json
 //	    baseURL: https://api.example.com/v1
+//	    commandTemplate: "{{ kebab .OperationID }}"
 //	    inject:
 //	      - command: aws secretsmanager get-secret-value --secret-id prod --query SecretString --output text
 //	        name: Authorization
@@ -27,6 +28,11 @@
 // specification itself derives (servers for OpenAPI 3.x, host/basePath/schemes
 // for Swagger 2.0). The KARL_BASE_URL environment variable takes precedence
 // over it (see karl/internal/httpclient).
+//
+// Each apis entry may also declare a commandTemplate — a Go template for the
+// command name karl generates for the API's operations — and a commands list of
+// per-operation name overrides matched by operationId (see
+// karl/internal/nametpl).
 //
 // Each apis entry may also declare an inject list: rules naming a command
 // whose output karl uses as the value of a request header (e.g. a bearer
@@ -67,6 +73,8 @@ import (
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/spf13/viper"
+
+	"github.com/mchlumsky/karl/internal/nametpl"
 )
 
 const (
@@ -161,6 +169,38 @@ type API struct {
 	// value of request headers sent to this API, e.g. a bearer token
 	// fetched from a credential helper. It is optional; see InjectRule.
 	Inject []InjectRule `mapstructure:"inject"`
+	// CommandTemplate is the Go template rendered as the command name of
+	// every operation of this API (see karl/internal/nametpl). It is
+	// optional; when absent, names are derived from the operationId as
+	// before. Templates see build-time data only: .APIName, .OperationID,
+	// .Method, .Path, .Tags, and the parameter name lists.
+	CommandTemplate string `mapstructure:"commandTemplate"`
+	// Commands lists per-operation command name overrides, matched by exact
+	// operationId. An override's Template wins over CommandTemplate for the
+	// matching operation. It is optional; see CommandNameOverride.
+	Commands []CommandNameOverride `mapstructure:"commands"`
+}
+
+// CommandNameOverride renames one operation: Template is the Go template
+// rendered as the command name for the operation whose operationId matches.
+// Overrides live under the optional per-API commands list.
+type CommandNameOverride struct {
+	// OperationID is the operation to rename, matched exactly against the
+	// spec's operationId.
+	OperationID string `mapstructure:"operationId"`
+	// Template is the Go template rendered as the operation's command name
+	// (see karl/internal/nametpl).
+	Template string `mapstructure:"template"`
+}
+
+// CommandOverrideMap returns the API's per-operation command name overrides,
+// keyed by operationId.
+func (a *API) CommandOverrideMap() map[string]string {
+	m := make(map[string]string, len(a.Commands))
+	for _, o := range a.Commands {
+		m[o.OperationID] = o.Template
+	}
+	return m
 }
 
 // InjectRule declares a command karl runs before sending requests to an API,
@@ -404,6 +444,10 @@ func validateAPIs(cfg *Config, v *viper.Viper, path string) error {
 		}
 		api.BaseURL = baseURL
 
+		if err := validateCommandTemplates(api, i, path); err != nil {
+			return err
+		}
+
 		if err := validateInjectRules(api, i, path); err != nil {
 			return err
 		}
@@ -418,6 +462,38 @@ func validateAPIs(cfg *Config, v *viper.Viper, path string) error {
 func IsRemoteSpec(spec string) bool {
 	u, err := url.Parse(strings.TrimSpace(spec))
 	return err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https")
+}
+
+// validateCommandTemplates enforces the constraints on an API's command name
+// templates: a declared commandTemplate must parse as a Go template and must
+// not be whitespace-only, and every commands entry must declare a non-empty
+// operationId and a non-empty, parseable template.
+func validateCommandTemplates(api *API, index int, path string) error {
+	if api.CommandTemplate != "" && strings.TrimSpace(api.CommandTemplate) == "" {
+		return fmt.Errorf("apis[%d] (%s) in %s declares commandTemplate that is empty or whitespace-only", index, api.Name, path)
+	}
+	if strings.TrimSpace(api.CommandTemplate) != "" {
+		if _, err := nametpl.Parse(api.CommandTemplate); err != nil {
+			return fmt.Errorf("apis[%d] (%s) in %s declares invalid commandTemplate: %w", index, api.Name, path, err)
+		}
+	}
+
+	for j := range api.Commands {
+		o := &api.Commands[j]
+		where := fmt.Sprintf("apis[%d] (%s) in %s commands[%d]", index, api.Name, path, j)
+		if strings.TrimSpace(o.OperationID) == "" {
+			return fmt.Errorf("%s is missing operationId", where)
+		}
+		if strings.TrimSpace(o.Template) == "" {
+			return fmt.Errorf("%s is missing template", where)
+		}
+		if _, err := nametpl.Parse(o.Template); err != nil {
+			return fmt.Errorf("%s declares invalid template: %w", where, err)
+		}
+		o.OperationID = strings.TrimSpace(o.OperationID)
+		o.Template = strings.TrimSpace(o.Template)
+	}
+	return nil
 }
 
 // validateInjectRules enforces the constraints on an API's optional inject

@@ -16,6 +16,7 @@ appears.
 - [Making requests](#making-requests)
 - [Environment variables](#environment-variables)
 - [Shell completion](#shell-completion)
+- [Command name templates](#command-name-templates)
 - [How it works](#how-it-works)
 - [Generated commands](#generated-commands)
 
@@ -134,6 +135,7 @@ apis:                   # optional list of APIs
     spec: ./openapi.yaml
     baseURL: https://api.example.com/v1
     cacheTTL: 1h         # how long a fetched remote spec stays cached (optional, default 3600s)
+    commandTemplate: "{{ kebab .OperationID }}"   # Go template for command names (optional)
     inject:
       - command: aws secretsmanager get-secret-value --secret-id prod --query SecretString --output text
         into: header
@@ -158,6 +160,10 @@ apis:                   # optional list of APIs
 | `apis[].inject[].into`      | string                    | `header`         | Which part of the request receives the value: `header` or `query` (`path` is recognized but rejected).                                                                                                                                                                                                                                                                                                                       |
 | `apis[].inject[].name`      | string                    | — (required)     | The header or query parameter's name.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `apis[].inject[].sensitive` | boolean                   | `false`          | When `true`, masks the value in karl's diagnostic output (e.g. `--verbose` request logs).                                                                                                                                                                                                                                                                                                                                    |
+| `apis[].commandTemplate`   | Go template string        | from the spec    | Template for the command name karl generates for every operation of this API (see [Command name templates](#command-name-templates)).                                                                                                                                                                                                                                                                                      |
+| `apis[].commands`          | list of objects           | —                | Optional list of per-operation command name overrides, matched by `operationId` (see [Command name templates](#command-name-templates)).                                                                                                                                                                                                                                                                                    |
+| `apis[].commands[].operationId` | string               | — (required)     | The operation to rename, matched exactly against the spec's `operationId`.                                                                                                                                                                                                                                                                                                                                                  |
+| `apis[].commands[].template`   | Go template string    | — (required)     | Template for the operation's command name; wins over `apis[].commandTemplate` for the matching operation.                                                                                                                                                                                                                                                                                                                     |
 
 ## Multiple APIs
 
@@ -286,6 +292,60 @@ karl completion fish > ~/.config/fish/completions/karl.fish
 Static completion scripts for bash, zsh, and fish also live in
 [`completions/`](./completions).
 
+## Command name templates
+
+By default, each operation's command name is derived from its `operationId`
+(kebab-cased). The configuration can override this with Go templates: an
+API-wide `commandTemplate` applies to every operation of that API, and a
+per-operation `commands` list (matched by `operationId`) wins over it.
+
+```yaml
+apiVersion: karl/v1alpha1
+kind: Config
+apis:
+  - name: petstore
+    spec: ./openapi.yaml
+    commandTemplate: "{{ kebab .OperationID }}"
+    commands:
+      - operationId: healthCheck
+        template: "status"
+```
+
+```sh
+karl --api petstore get-pet-by-id    # from "{{ kebab .OperationID }}"
+karl --api petstore status           # from the per-operation override
+```
+
+Templates execute against build-time data only — cobra resolves a command by
+name before it parses flags and arguments, so runtime values cannot influence
+a command name:
+
+| Variable            | Example value   | Meaning                                        |
+|---------------------|-----------------|------------------------------------------------|
+| `.APIName`          | `petstore`      | The API's declared name.                       |
+| `.OperationID`      | `getPetById`    | The operationId as declared (empty if none).   |
+| `.Method`           | `GET`           | The operation's HTTP method, uppercased.       |
+| `.Path`             | `/pets/{petId}` | The path template, as declared.                |
+| `.Tags`             | `pet`, `store`  | The operation's tags, in order.                |
+| `.PathParams`       | `petId`         | Path parameter names, ordered by appearance.   |
+| `.QueryParams`      | `limit`         | Query parameter names, in order.               |
+| `.HeaderParams`     | `X-Api-Key`     | Header parameter names, in order.              |
+| `.CookieParams`     | `session`       | Cookie parameter names, in order.              |
+
+Helper functions: `kebab` (camelCase → kebab-case), `lower`, `upper`, and
+`join` (e.g. `{{ join .Tags "-" }}`).
+
+Templates are validated when the configuration loads: a template that does not
+parse, a whitespace-only template, or a `commands` entry missing its
+`operationId` or `template` is a hard error. A template that renders to an
+empty name, or to a name containing whitespace, is also an error at command
+generation time, because cobra takes the first word of a command's use line
+as its name. Rendered names that collide between operations get numeric
+suffixes (`-2`, `-3`, ...) exactly as the default names do.
+
+An override whose `operationId` matches no operation in the spec is simply
+never applied.
+
 ## How it works
 
 Specs come from the APIs declared in the configuration file (see Configuration
@@ -363,4 +423,3 @@ constraints the spec declares:
 
 The global `--force` flag skips all client-side validation and sends the
 request exactly as given.
-
