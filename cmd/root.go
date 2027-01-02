@@ -342,6 +342,9 @@ func addSpecCommands(cmd *cobra.Command, cfg *config.Config, apiName string) {
 	if api != nil {
 		opts.BaseURL = api.BaseURL
 		opts.Inject = api.Inject
+		opts.APIName = api.Name
+		opts.CommandTemplate = api.CommandTemplate
+		opts.CommandOverrides = api.CommandOverrideMap()
 	}
 
 	subCommands, err := commands.CreateCommands(doc, opts)

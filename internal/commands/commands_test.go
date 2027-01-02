@@ -2680,3 +2680,145 @@ func TestInjectedQueryParamFlagPrecedence(t *testing.T) {
 		t.Errorf("query %q missing author=explicit", q)
 	}
 }
+
+// petstoreDoc is a minimal synthetic spec for the command name template
+// tests: one operation with an operationId, tags, and path/query parameters.
+func petstoreDoc() syntheticDoc {
+	return syntheticDoc{items: []spec.PathItem{
+		{
+			Path:      "/pets/{petId}",
+			Method:    "GET",
+			Operation: spec.Operation{OperationID: "getPetById", Tags: []string{"pet", "store"}},
+			Parameters: map[string][]spec.Param{
+				"path":  {{Name: "petId", Required: true}},
+				"query": {{Name: "limit"}},
+			},
+		},
+	}}
+}
+
+// healthDoc is a synthetic spec whose only operation declares no operationId.
+func healthDoc() syntheticDoc {
+	return syntheticDoc{items: []spec.PathItem{
+		{Path: "/health", Method: "GET", Operation: spec.Operation{}},
+	}}
+}
+
+func TestCommandNameTemplate(t *testing.T) {
+	tests := []struct {
+		name string
+		doc  func() syntheticDoc
+		opts Options
+		want string
+	}{
+		{
+			name: "no template keeps default naming",
+			doc:  petstoreDoc,
+			opts: Options{},
+			want: "get-pet-by-id",
+		},
+		{
+			name: "API template applies to every operation",
+			doc:  petstoreDoc,
+			opts: Options{CommandTemplate: "{{ kebab .OperationID }}"},
+			want: "get-pet-by-id",
+		},
+		{
+			name: "override wins over API template",
+			doc:  petstoreDoc,
+			opts: Options{
+				CommandTemplate:  "x-{{ .OperationID }}",
+				CommandOverrides: map[string]string{"getPetById": "pet-get"},
+			},
+			want: "pet-get",
+		},
+		{
+			name: "template variables",
+			doc:  petstoreDoc,
+			opts: Options{CommandTemplate: "{{ lower .Method }}-{{ join .Tags \"-\" }}"},
+			want: "get-pet-store",
+		},
+		{
+			name: "parameter name variables",
+			doc:  petstoreDoc,
+			opts: Options{CommandTemplate: "{{ index .PathParams 0 }}-by-{{ index .QueryParams 0 }}"},
+			want: "petId-by-limit",
+		},
+		{
+			name: "operation without operationId uses the API template",
+			doc:  healthDoc,
+			opts: Options{CommandTemplate: "{{ .Method }}{{ .Path }}"},
+			want: "GET/health",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmds, err := CreateCommands(tt.doc(), tt.opts)
+			if err != nil {
+				t.Fatalf("CreateCommands failed: %v", err)
+			}
+			findCmd(t, cmds, tt.want)
+		})
+	}
+}
+
+func TestCommandNameTemplateErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		tmpl    string
+		wantErr string
+	}{
+		{
+			name:    "invalid template syntax",
+			tmpl:    "{{ .OperationID",
+			wantErr: "invalid command name template",
+		},
+		{
+			name:    "missing field",
+			tmpl:    "{{ .Nope }}",
+			wantErr: "getPetById",
+		},
+		{
+			name:    "empty rendered name",
+			tmpl:    "{{ \"\" }}",
+			wantErr: "rendered an empty name",
+		},
+		{
+			name:    "whitespace rendered name",
+			tmpl:    "{{ \" \" }}",
+			wantErr: "contains whitespace",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := CreateCommands(petstoreDoc(), Options{CommandTemplate: tt.tmpl})
+			if err == nil {
+				t.Fatalf("CreateCommands = nil error, want an error mentioning %q", tt.wantErr)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("CreateCommands error = %v, want it to mention %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestCommandNameTemplateCollisionsGetUniqueNames(t *testing.T) {
+	doc := syntheticDoc{items: []spec.PathItem{
+		{Path: "/a", Method: "GET", Operation: spec.Operation{OperationID: "one"}},
+		{Path: "/b", Method: "GET", Operation: spec.Operation{OperationID: "two"}},
+	}}
+	cmds, err := CreateCommands(doc, Options{CommandTemplate: "same-name"})
+	if err != nil {
+		t.Fatalf("CreateCommands failed: %v", err)
+	}
+
+	names := make(map[string]bool)
+	for _, cmd := range cmds {
+		names[cmd.Name()] = true
+	}
+	if !names["same-name"] || !names["same-name-2"] {
+		t.Errorf("expected same-name and same-name-2, got %v", names)
+	}
+}
