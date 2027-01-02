@@ -1,0 +1,6 @@
+apiVersion: karl/v1alpha1
+kind: Config
+apis:
+  - name: petstore
+    spec: https://petstore3.swagger.io/api/v3/openapi.json
+    baseURL: https://petstore3.swagger.io/api/v3

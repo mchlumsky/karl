@@ -70,3 +70,9 @@ tasks:
     desc: Remove build, coverage, and release artifacts
     cmds:
       - rm -rf karl coverage.out dist
+
+  demo:
+    desc: Generate demo # https://kubectl.docs.kubernetes.io/references/kustomize/builtins/#_helmchartinflationgenerator_
+    dir: demo/
+    cmds:
+      - vhs demo.tape

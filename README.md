@@ -6,6 +6,8 @@ client library to maintain, and nothing to keep in sync with the API. Declare
 your APIs in the configuration file and one subcommand per API operation
 appears.
 
+![karl demo](demo/demo.gif)
+
 ## Contents
 
 - [Installation](#installation)
