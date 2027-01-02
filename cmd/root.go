@@ -77,7 +77,14 @@ headers, verbose diagnostics, output formats, and environment variables.`,
 		// the help sentinel before any hook runs, which would silently
 		// swallow an invalid flag value. RunE prints the help itself and
 		// returns nil, preserving the exit status of a bare invocation.
+		// A bare invocation shows only the short description and the command
+		// list: the long description and examples are reserved for an explicit
+		// `karl --help`, so Long and Example are cleared while the help is
+		// printed.
 		RunE: func(cmd *cobra.Command, args []string) error {
+			long, example := cmd.Long, cmd.Example
+			cmd.Long, cmd.Example = "", ""
+			defer func() { cmd.Long, cmd.Example = long, example }()
 			return cmd.Help()
 		},
 	}
